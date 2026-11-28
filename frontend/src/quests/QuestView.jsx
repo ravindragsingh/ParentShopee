@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { api } from '../api.js'
+import ActivityTimer, { parseDurationMinutes } from './ActivityTimer.jsx'
 
 // Each activity inside a quest module (e.g. "Cognitive Development, Ages
 // 4-6" bundles several hands-on ideas) is independently loggable and earns
@@ -10,6 +11,7 @@ function ActivityCard({ activity, index, points, status, justSubmitted, onSubmit
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const timerMinutes = parseDurationMinutes(activity.duration)
 
   const isApproved = status?.kind === 'approved'
   const isPending = justSubmitted || status?.kind === 'pending'
@@ -77,6 +79,8 @@ function ActivityCard({ activity, index, points, status, justSubmitted, onSubmit
           </span>
         </div>
       )}
+
+      {timerMinutes && <ActivityTimer minutes={timerMinutes} />}
 
       {!previewMode && (
         <div style={{ marginTop: 14 }}>
