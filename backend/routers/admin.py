@@ -143,6 +143,30 @@ def admin_list_families(db: Session = Depends(get_db), user: DBUser = Depends(re
     return ok(result)
 
 
+@router.get("/api/admin/email-consent")
+def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Who has consented to product-update and/or marketing emails, and who
+    hasn't -- only ever asked of a primary guardian at registration (see
+    register_finalize/google_complete), so co-guardians, kids, and admins
+    are never included here and are never emailed either kind directly."""
+    guardians = db.query(DBUser).filter(
+        DBUser.role == "guardian",
+        DBUser.co_guardian_of.is_(None),
+    ).order_by(DBUser.created_at.desc()).all()
+    return ok([
+        {
+            "id": g.id,
+            "name": g.name,
+            "email": g.email,
+            "username": g.username,
+            "createdAt": g.created_at,
+            "productUpdatesOptIn": g.product_updates_opt_in == "1",
+            "marketingOptIn": g.marketing_opt_in == "1",
+        }
+        for g in guardians
+    ])
+
+
 @router.get("/api/admin/family/{family_id}/chores")
 def admin_family_chores(family_id: str, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
     chores = db.query(DBChore).filter(

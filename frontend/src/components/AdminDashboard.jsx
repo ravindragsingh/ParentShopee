@@ -1151,6 +1151,106 @@ const PAYOUT_STATUS_STYLE = {
   rejected:  { bg: '#fef2f2', color: '#b91c1c' },
 }
 
+// Primary guardians only -- the only accounts ever asked the two email-consent
+// questions at registration (see register_finalize/google_complete); kids,
+// co-guardians, and admins never appear here since they're never emailed
+// product-update/marketing content directly.
+function EmailConsentPanel() {
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all') // 'all' | 'product_updates' | 'marketing' | 'none'
+
+  useEffect(() => {
+    api.adminEmailConsent()
+      .then(setRows)
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const filtered = rows.filter(r => {
+    if (filter === 'product_updates' && !r.productUpdatesOptIn) return false
+    if (filter === 'marketing' && !r.marketingOptIn) return false
+    if (filter === 'none' && (r.productUpdatesOptIn || r.marketingOptIn)) return false
+    if (!search.trim()) return true
+    const q = search.trim().toLowerCase()
+    return r.name?.toLowerCase().includes(q) || r.email?.toLowerCase().includes(q) || r.username?.toLowerCase().includes(q)
+  })
+
+  const productUpdatesCount = rows.filter(r => r.productUpdatesOptIn).length
+  const marketingCount = rows.filter(r => r.marketingOptIn).length
+
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
+        <StatCard icon="👤" label="Total Guardians" value={rows.length} color="#0369a1" />
+        <StatCard icon="📰" label="Opted In · Product Updates" value={productUpdatesCount} color="#0d9488" />
+        <StatCard icon="📣" label="Opted In · Marketing" value={marketingCount} color="#7c3aed" />
+      </div>
+
+      <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <input
+          value={search} onChange={e => setSearch(e.target.value)}
+          placeholder="Search by name, username or email…"
+          style={{ flex: '2 1 260px', padding: '10px 14px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: '0.88rem', outline: 'none', background: '#fff', boxSizing: 'border-box' }}
+        />
+        <div style={{ display: 'flex', gap: 8 }}>
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'product_updates', label: 'Product Updates' },
+            { id: 'marketing', label: 'Marketing' },
+            { id: 'none', label: 'Opted Out of Both' },
+          ].map(f => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              style={{
+                padding: '7px 14px', borderRadius: 8, border: `1px solid ${filter === f.id ? '#0d9488' : '#e2e8f0'}`,
+                background: filter === f.id ? '#f0fdfa' : '#fff', color: filter === f.id ? '#0d9488' : '#64748b',
+                fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap',
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <div style={{ background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>{error}</div>}
+      {loading && <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>Loading…</div>}
+      {!loading && filtered.length === 0 && (
+        <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>No guardians match.</div>
+      )}
+
+      {!loading && filtered.length > 0 && (
+        <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', textAlign: 'left' }}>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Name</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Email</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Product Updates</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Marketing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(r => (
+                <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px 14px' }}>{r.name}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email || '—'}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.productUpdatesOptIn ? '✅' : '—'}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.marketingOptIn ? '✅' : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ReferralPayoutsPanel() {
   const [payouts,      setPayouts]      = useState([])
   const [loading,      setLoading]      = useState(true)
@@ -1476,7 +1576,7 @@ export default function AdminDashboard() {
   const { user, logout } = useAuth()
   const isContentOnly = user?.adminScope === 'content'
   const [searchParams, setSearchParams] = useSearchParams()
-  const view = searchParams.get('view') || (isContentOnly ? 'content' : 'families')  // 'families' | 'tickets' | 'referrals' | 'content' | 'admins'
+  const view = searchParams.get('view') || (isContentOnly ? 'content' : 'families')  // 'families' | 'tickets' | 'referrals' | 'email-consent' | 'content' | 'admins'
   const setView = useCallback(next => {
     setSearchParams(next === 'families' ? {} : { view: next })
   }, [setSearchParams])
@@ -1800,6 +1900,7 @@ export default function AdminDashboard() {
             { id: 'families', label: '🏠 Families' },
             { id: 'tickets',  label: '🎫 Support Tickets' },
             { id: 'referrals', label: '🎁 Referral Payouts' },
+            { id: 'email-consent', label: '📧 Email Consent' },
             { id: 'content',  label: '📚 Content' },
             { id: 'admins',   label: '🛡️ Admins' },
           ]).map(tab => (
@@ -1820,6 +1921,8 @@ export default function AdminDashboard() {
         {view === 'tickets' && !isContentOnly && <TicketsPanel />}
 
         {view === 'referrals' && !isContentOnly && <ReferralPayoutsPanel />}
+
+        {view === 'email-consent' && !isContentOnly && <EmailConsentPanel />}
 
         {view === 'content' && <AdminContentPanel />}
 
