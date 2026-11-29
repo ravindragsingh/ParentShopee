@@ -89,6 +89,8 @@ export const api = {
     request('POST', '/api/auth/register/finalize', body),
   activateAccount: (token) =>
     request('POST', '/api/auth/activate', { token }),
+  unsubscribeFromEmails: (token, category) =>
+    request('GET', `/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`),
   resendActivation: (username) =>
     request('POST', '/api/auth/resend-activation', { username }),
   forgotPassword: (username, email) =>

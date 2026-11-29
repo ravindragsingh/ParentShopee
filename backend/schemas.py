@@ -22,6 +22,8 @@ class GoogleCompleteBody(BaseModel):
     credential: str
     dateOfBirth: str
     gender: str
+    productUpdatesOptIn: bool = False   # separate from, never bundled with, User Agreement acceptance
+    marketingOptIn: bool = False
 
 class ResolveLoginIdentifierBody(BaseModel):
     identifier: str   # username or email
@@ -43,6 +45,8 @@ class RegisterFinalizeBody(BaseModel):
     gender: str
     username: Optional[str] = None   # omitted for Google sign-ups (auto-generated from email)
     referralCode: Optional[str] = None   # the referring guardian's shareable code, if any
+    productUpdatesOptIn: bool = False   # separate from, never bundled with, User Agreement acceptance
+    marketingOptIn: bool = False
 
 class ActivateBody(BaseModel):
     token: str

@@ -6,8 +6,8 @@ from email.mime.text import MIMEText
 from html import escape
 
 from config import (
-    ACTIVATION_TOKEN_TTL_HOURS, COGUARDIAN_INVITE_TTL_HOURS, CONTACT_EMAIL, EMAIL_FROM, FRONTEND_URL,
-    SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER,
+    ACTIVATION_TOKEN_TTL_HOURS, COGUARDIAN_INVITE_TTL_HOURS, COMPANY_MAILING_ADDRESS, CONTACT_EMAIL, EMAIL_FROM,
+    FRONTEND_URL, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER,
 )
 from models import DBSupportTicket, DBUser
 
@@ -30,6 +30,30 @@ def _strip_ticket_markup(text: str) -> str:
     text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
     text = re.sub(r'==(.+?)==', r'[\1]', text)
     return text
+
+
+def build_marketing_footer(user: DBUser, category: str) -> tuple[str, str]:
+    """Shared footer for any future product-update or marketing email --
+    not used by the transactional emails elsewhere in this file (activation,
+    password reset, support tickets, etc.), which don't need it. `category`
+    must be "product_updates" or "marketing" and must match whichever opt-in
+    column was checked before deciding to send this email at all, so the
+    unsubscribe link only ever revokes the specific consent this email relied
+    on. Returns (plain_text_footer, html_footer); a sender should refuse to
+    go out if COMPANY_MAILING_ADDRESS is blank, since that's a CAN-SPAM
+    requirement, not optional."""
+    unsubscribe_url = f"{FRONTEND_URL}/unsubscribe?token={user.unsubscribe_token}&category={category}"
+    plain = (
+        f"\n--\n{COMPANY_MAILING_ADDRESS}\n"
+        f"Don't want these emails? Unsubscribe: {unsubscribe_url}\n"
+    )
+    html = (
+        f"<p style=\"color:#94a3b8;font-size:0.78rem;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px;\">"
+        f"{escape(COMPANY_MAILING_ADDRESS)}<br>"
+        f"Don't want these emails? <a href=\"{unsubscribe_url}\">Unsubscribe</a>"
+        f"</p>"
+    )
+    return plain, html
 
 
 def send_email(to_addr: str, subject: str, body_text: str) -> bool:

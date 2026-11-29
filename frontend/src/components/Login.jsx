@@ -159,6 +159,44 @@ function Section({ title, children }) {
   )
 }
 
+// A plain opt-in checkbox for an email-consent choice -- deliberately separate
+// from the User Agreement checkbox (legal acceptance of terms) and from each
+// other (product-update consent and marketing consent are tracked and
+// revocable independently -- see DBUser.product_updates_opt_in/marketing_opt_in).
+// Never pre-checked: both start false, same as the User Agreement checkbox,
+// since an opt-in that's already ticked isn't really an opt-in.
+function ConsentCheckbox({ checked, onChange, label }) {
+  return (
+    <div
+      style={{
+        display: 'flex', alignItems: 'flex-start', gap: 10,
+        background: checked ? '#f0fdfa' : '#fafafa',
+        border: `1.5px solid ${checked ? '#2dd4bf' : '#e2e8f0'}`,
+        borderRadius: 10, padding: '10px 14px', marginBottom: 10,
+        transition: 'all 0.2s', cursor: 'pointer',
+      }}
+      onClick={() => onChange(!checked)}
+    >
+      <div
+        role="checkbox"
+        aria-checked={checked}
+        tabIndex={0}
+        onKeyDown={e => (e.key === ' ' || e.key === 'Enter') && onChange(!checked)}
+        style={{
+          flexShrink: 0, width: 20, height: 20, borderRadius: 5, marginTop: 1,
+          border: `2px solid ${checked ? '#0d9488' : '#cbd5e1'}`,
+          background: checked ? '#0d9488' : '#fff',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          transition: 'all 0.15s',
+        }}
+      >
+        {checked && <span style={{ color: '#fff', fontSize: '0.7rem', fontWeight: 900, lineHeight: 1 }}>✓</span>}
+      </div>
+      <div style={{ fontSize: '0.83rem', color: '#334155', lineHeight: 1.5, userSelect: 'none' }}>{label}</div>
+    </div>
+  )
+}
+
 // ── Register form ─────────────────────────────────────────────────────────────
 
 function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
@@ -167,6 +205,8 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
   // someone who got a code verbally (not via the link) can type it in by hand.
   const [form, setForm] = useState({ name: '', email: '', username: '', password: '', confirmPassword: '', dateOfBirth: '', gender: '', referralCode: referralCodeFromLink })
   const [agreed, setAgreed] = useState(false)
+  const [productUpdatesOptIn, setProductUpdatesOptIn] = useState(false)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [showAgreement, setShowAgreement] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -223,6 +263,8 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
         gender: form.gender,
         username: form.username.trim(),
         referralCode: form.referralCode.trim() || undefined,
+        productUpdatesOptIn,
+        marketingOptIn,
       })
       setRegistered({ email: data.email, message: data.message })
     } catch (err) {
@@ -338,7 +380,18 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
           </div>
         </div>
 
-        <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ opacity: !agreed ? 0.55 : 1 }}>
+        <ConsentCheckbox
+          checked={productUpdatesOptIn}
+          onChange={setProductUpdatesOptIn}
+          label="Send me occasional emails about how to get the most out of the app and new features as they launch."
+        />
+        <ConsentCheckbox
+          checked={marketingOptIn}
+          onChange={setMarketingOptIn}
+          label="Send me marketing emails about Reward Ur Kids."
+        />
+
+        <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ opacity: !agreed ? 0.55 : 1, marginTop: 6 }}>
           {loading ? 'Creating account...' : 'Create Account'}
         </button>
       </form>
@@ -555,6 +608,8 @@ function GoogleSignInButton({ referralCode }) {
   const [dateOfBirth, setDateOfBirth] = useState('')
   const [gender, setGender] = useState('')
   const [agreed, setAgreed] = useState(false)
+  const [productUpdatesOptIn, setProductUpdatesOptIn] = useState(false)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [showAgreement, setShowAgreement] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -600,6 +655,8 @@ function GoogleSignInButton({ referralCode }) {
         dateOfBirth,
         gender,
         referralCode: referralCode || undefined,
+        productUpdatesOptIn,
+        marketingOptIn,
       })
       login(data.user, data.token)
     } catch (err) {
@@ -672,7 +729,18 @@ function GoogleSignInButton({ referralCode }) {
             </div>
           </div>
 
-          <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ marginTop: 10, opacity: !agreed ? 0.55 : 1 }}>
+          <ConsentCheckbox
+            checked={productUpdatesOptIn}
+            onChange={setProductUpdatesOptIn}
+            label="Send me occasional emails about how to get the most out of the app and new features as they launch."
+          />
+          <ConsentCheckbox
+            checked={marketingOptIn}
+            onChange={setMarketingOptIn}
+            label="Send me marketing emails about Reward Ur Kids."
+          />
+
+          <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ marginTop: 6, opacity: !agreed ? 0.55 : 1 }}>
             {loading ? 'Finishing up...' : 'Finish creating account'}
           </button>
         </form>
@@ -1049,6 +1117,72 @@ export function ActivatePage() {
               <p className="login-subtitle">{message}</p>
               <button className="login-btn" onClick={() => navigate('/')}>
                 Go to Sign In <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Unsubscribe page (/unsubscribe?token=...&category=product_updates|marketing|all) ──
+// Linked from the footer of any future product-update/marketing email (see
+// email_utils.build_marketing_footer) -- works with no login, same one-click
+// pattern as ActivatePage above.
+
+export function UnsubscribePage() {
+  const navigate = useNavigate()
+  const [status, setStatus] = useState('loading') // loading | success | error
+  const [message, setMessage] = useState('')
+  const requested = useRef(false)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get('token')
+    const category = params.get('category') || 'all'
+    if (!token) {
+      setStatus('error')
+      setMessage('This unsubscribe link is missing its token.')
+      return
+    }
+    if (requested.current) return
+    requested.current = true
+    api.unsubscribeFromEmails(token, category)
+      .then(data => {
+        setStatus('success')
+        setMessage(data.message)
+      })
+      .catch(err => {
+        setStatus('error')
+        setMessage(err.message)
+      })
+  }, [])
+
+  return (
+    <div className="login-wrapper" style={{ flexDirection: 'column', gap: 0, padding: '24px 16px' }}>
+      <div className="login-shell">
+        <div className="login-card" style={{ textAlign: 'center' }}>
+          {status === 'loading' && (
+            <p style={{ fontSize: '0.95rem', color: '#64748b' }}>Updating your email preferences…</p>
+          )}
+          {status === 'success' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>✅</div>
+              <h1 className="login-title">Unsubscribed</h1>
+              <p className="login-subtitle">{message}</p>
+              <button className="login-btn" onClick={() => navigate('/')}>
+                Go to Reward Ur Kids <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+          {status === 'error' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>⚠️</div>
+              <h1 className="login-title">Couldn't Unsubscribe</h1>
+              <p className="login-subtitle">{message}</p>
+              <button className="login-btn" onClick={() => navigate('/')}>
+                Go to Reward Ur Kids <span aria-hidden="true">→</span>
               </button>
             </>
           )}
