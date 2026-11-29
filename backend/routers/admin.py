@@ -6,11 +6,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from config import EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS
+from config import COMPANY_MAILING_ADDRESS, EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS
 from content_filter import check_content
 from database import get_db
 from deps import require_full_admin
-from email_utils import send_reset_email, send_ticket_reply_email
+from email_utils import send_marketing_email, send_reset_email, send_ticket_reply_email
 from firebase_app import get_firebase_app
 from helpers import (
     chore_dict, delete_family, delete_kid, delete_lone_user, effective_add_limit, generate_inert_credentials,
@@ -24,8 +24,9 @@ from models import (
 )
 from responses import fail, ok
 from schemas import (
-    AddKidBody, AdminChoreUpdate, AdminContentAdminCreate, AdminContentAdminUpdate, AdminLimitsUpdate,
-    AdminMessageUserBody, AdminUserUpdate, CoGuardianBody, ReferralPayoutActionBody, TicketReplyBody, WalletAdjustBody,
+    AddKidBody, AdminBulkEmailBody, AdminChoreUpdate, AdminContentAdminCreate, AdminContentAdminUpdate,
+    AdminLimitsUpdate, AdminMessageUserBody, AdminUserUpdate, CoGuardianBody, ReferralPayoutActionBody,
+    TicketReplyBody, WalletAdjustBody,
 )
 from security import check_pin_complexity
 
@@ -165,6 +166,42 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
         }
         for g in guardians
     ])
+
+
+@router.post("/api/admin/email-consent/send")
+def admin_send_bulk_email(
+    body: AdminBulkEmailBody, background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin),
+):
+    """Sends subject/message to every primary guardian currently opted into
+    body.category -- never to co-guardians, kids, or anyone who hasn't
+    consented to that specific category (checked fresh here, not against
+    whatever list the admin was looking at when they clicked send, so a
+    last-second unsubscribe is still honored). Refuses outright if
+    COMPANY_MAILING_ADDRESS isn't set, since every send needs it in the
+    footer (see email_utils.send_marketing_email). Actual sends happen in
+    the background so this responds immediately regardless of list size."""
+    if body.category not in ("product_updates", "marketing"):
+        fail("Unknown email category.", 400)
+    if not body.subject.strip() or not body.message.strip():
+        fail("Subject and message are required.")
+    if not COMPANY_MAILING_ADDRESS:
+        fail("Set COMPANY_MAILING_ADDRESS before sending any marketing/product-update email.", 400)
+
+    opt_in_column = DBUser.product_updates_opt_in if body.category == "product_updates" else DBUser.marketing_opt_in
+    recipients = db.query(DBUser).filter(
+        DBUser.role == "guardian",
+        DBUser.co_guardian_of.is_(None),
+        opt_in_column == "1",
+        DBUser.email.isnot(None),
+    ).all()
+    if not recipients:
+        fail("No guardians are currently opted into that category.", 400)
+
+    for recipient in recipients:
+        background_tasks.add_task(send_marketing_email, recipient, body.subject.strip(), body.message.strip(), body.category)
+
+    return ok({"message": f"Queued to send to {len(recipients)} recipient(s).", "recipientCount": len(recipients)})
 
 
 @router.get("/api/admin/family/{family_id}/chores")

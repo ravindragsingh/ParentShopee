@@ -1162,6 +1162,16 @@ function EmailConsentPanel() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all') // 'all' | 'product_updates' | 'marketing' | 'none'
 
+  const [composing, setComposing] = useState(false)
+  const [category, setCategory] = useState('product_updates')
+  const [subject, setSubject] = useState('')
+  const [message, setMessage] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
+  const [sendResult, setSendResult] = useState('')
+  const composeTextareaRef = useRef(null)
+
   useEffect(() => {
     api.adminEmailConsent()
       .then(setRows)
@@ -1180,6 +1190,26 @@ function EmailConsentPanel() {
 
   const productUpdatesCount = rows.filter(r => r.productUpdatesOptIn).length
   const marketingCount = rows.filter(r => r.marketingOptIn).length
+  const recipientCount = category === 'product_updates' ? productUpdatesCount : marketingCount
+
+  async function handleSend() {
+    if (!confirming) { setConfirming(true); return }
+    setSending(true)
+    setSendError('')
+    try {
+      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim())
+      setSendResult(result.message)
+      setSubject('')
+      setMessage('')
+      setConfirming(false)
+      setComposing(false)
+    } catch (err) {
+      setSendError(err.message)
+      setConfirming(false)
+    } finally {
+      setSending(false)
+    }
+  }
 
   return (
     <div>
@@ -1188,6 +1218,99 @@ function EmailConsentPanel() {
         <StatCard icon="📰" label="Opted In · Product Updates" value={productUpdatesCount} color="#0d9488" />
         <StatCard icon="📣" label="Opted In · Marketing" value={marketingCount} color="#7c3aed" />
       </div>
+
+      {sendResult && !composing && (
+        <div style={{ background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>
+          ✅ {sendResult}
+        </div>
+      )}
+
+      {!composing ? (
+        <button
+          onClick={() => { setComposing(true); setSendResult(''); setSendError('') }}
+          className="btn btn-primary"
+          style={{ marginBottom: 20, padding: '9px 18px', fontSize: '0.85rem' }}
+        >
+          ✉️ Compose Email
+        </button>
+      ) : (
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 18px', marginBottom: 20 }}>
+          <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 12, fontSize: '0.95rem' }}>Compose Email</div>
+
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {[
+              { id: 'product_updates', label: `📰 Product Updates (${productUpdatesCount})` },
+              { id: 'marketing', label: `📣 Marketing (${marketingCount})` },
+            ].map(c => (
+              <button
+                key={c.id}
+                onClick={() => { setCategory(c.id); setConfirming(false) }}
+                style={{
+                  padding: '7px 14px', borderRadius: 8, border: `1px solid ${category === c.id ? '#0d9488' : '#e2e8f0'}`,
+                  background: category === c.id ? '#f0fdfa' : '#fff', color: category === c.id ? '#0d9488' : '#64748b',
+                  fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer',
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            value={subject}
+            onChange={e => { setSubject(e.target.value); setConfirming(false) }}
+            placeholder="Subject"
+            style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 10, boxSizing: 'border-box' }}
+          />
+
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+            <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '**')} style={toolbarBtnStyle} title="Bold selected text">
+              <strong>B</strong>
+            </button>
+            <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '==')} style={toolbarBtnStyle} title="Highlight selected text">
+              🖍️ Highlight
+            </button>
+            <span style={{ fontSize: '0.72rem', color: '#94a3b8', alignSelf: 'center' }}>select text, then click a button</span>
+          </div>
+          <textarea
+            ref={composeTextareaRef}
+            value={message}
+            onChange={e => { setMessage(e.target.value); setConfirming(false) }}
+            placeholder="Write your update — every recipient gets your mailing address and their own unsubscribe link appended automatically."
+            rows={8}
+            style={{ width: '100%', minHeight: 160, resize: 'vertical', marginBottom: 10, padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', lineHeight: 1.6, fontFamily: 'inherit', boxSizing: 'border-box' }}
+          />
+
+          {sendError && <div className="error-msg" style={{ marginBottom: 10 }}>{sendError}</div>}
+
+          {confirming && (
+            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '10px 14px', marginBottom: 10, fontSize: '0.83rem' }}>
+              This will email <strong>{recipientCount}</strong> guardian{recipientCount === 1 ? '' : 's'} currently opted into {category === 'product_updates' ? 'product updates' : 'marketing'}. This can't be undone once sent.
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={handleSend}
+              disabled={sending || !subject.trim() || !message.trim() || recipientCount === 0}
+              className="btn btn-primary"
+              style={{ padding: '7px 18px', fontSize: '0.85rem' }}
+            >
+              {sending ? 'Sending…' : confirming ? `Confirm & Send to ${recipientCount}` : 'Review & Send'}
+            </button>
+            <button
+              onClick={() => { setComposing(false); setConfirming(false); setSendError('') }}
+              className="btn"
+              style={{ padding: '7px 18px', fontSize: '0.85rem', background: '#f1f5f9', color: '#475569' }}
+            >
+              Cancel
+            </button>
+          </div>
+          {recipientCount === 0 && (
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 8 }}>No one is currently opted into this category.</div>
+          )}
+        </div>
+      )}
 
       <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <input

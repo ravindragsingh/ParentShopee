@@ -235,6 +235,45 @@ def send_admin_message_email(target_name: str, subject: str, message: str, to_ad
         return False
 
 
+def send_marketing_email(user: DBUser, subject: str, message: str, category: str) -> bool:
+    """A product-update or marketing email, sent only to a guardian who's
+    opted into `category` -- the caller (routers/admin.admin_send_bulk_email)
+    is responsible for filtering the recipient list by that opt-in column
+    before calling this one-at-a-time. Unlike every other email in this
+    file, this always appends build_marketing_footer's unsubscribe link +
+    mailing address, since it's the one type those exist for."""
+    plain_footer, html_footer = build_marketing_footer(user, category)
+    full_subject = f"[Reward Ur Kids] {subject}"
+    plain_body = (
+        f"Hi {user.name},\n\n"
+        f"{_strip_ticket_markup(message)}\n"
+        f"{plain_footer}"
+    )
+    html_body = (
+        f"<p>Hi {escape(user.name)},</p>"
+        f"<div style=\"white-space:pre-wrap;\">{_render_ticket_markup_html(message)}</div>"
+        f"{html_footer}"
+    )
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print(f"[email — not configured] To: {user.email}\nSubject: {full_subject}\n{plain_body}")
+        return True
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = EMAIL_FROM
+        msg["To"] = user.email
+        msg["Subject"] = full_subject
+        msg.attach(MIMEText(plain_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.starttls()
+            srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[email] marketing email send failed ({user.email}): {exc}")
+        return False
+
+
 def send_reset_email(user: DBUser, link: str) -> bool:
     """`link` is a Firebase password-reset link (see firebase_app.py /
     routers/auth.py forgot_password) -- Firebase owns the token/expiry now,

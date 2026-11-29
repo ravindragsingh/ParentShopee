@@ -146,6 +146,11 @@ class AdminMessageUserBody(BaseModel):
     subject: str
     message: str
 
+class AdminBulkEmailBody(BaseModel):
+    category: str   # "product_updates" | "marketing" -- must match an opt-in column
+    subject: str
+    message: str
+
 class MessageBody(BaseModel):
     receiver_id: str
     content: str
