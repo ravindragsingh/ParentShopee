@@ -1352,6 +1352,7 @@ function EmailConsentPanel() {
             <thead>
               <tr style={{ background: '#f8fafc', textAlign: 'left' }}>
                 <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Name</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Type</th>
                 <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Email</th>
                 <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Product Updates</th>
                 <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Marketing</th>
@@ -1361,6 +1362,7 @@ function EmailConsentPanel() {
               {filtered.map(r => (
                 <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '10px 14px' }}>{r.name}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.type}</td>
                   <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email || '—'}</td>
                   <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.productUpdatesOptIn ? '✅' : '—'}</td>
                   <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.marketingOptIn ? '✅' : '—'}</td>

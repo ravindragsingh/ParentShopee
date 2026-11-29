@@ -80,11 +80,11 @@ class DBUser(Base):
     # Two separate opt-ins, captured at registration (never pre-checked) and
     # never bundled with User Agreement acceptance -- "product updates" covers
     # how-to-use-the-app and new-feature emails, "marketing" covers broader
-    # promotional email. Primary guardians only; kids and co-guardians are
-    # never emailed either kind directly. unsubscribe_token is a stable,
-    # unique, no-login-required token embedded in every such email's
-    # unsubscribe link (see routers/email_preferences.py) -- generated once at
-    # registration and never rotated, so the link in an old email never breaks.
+    # promotional email. Any guardian role -- primary or co-guardian -- can
+    # carry these; kids are never emailed either kind directly. unsubscribe_token
+    # is a stable, unique, no-login-required token embedded in every such
+    # email's unsubscribe link (see routers/email_preferences.py) -- generated
+    # once and never rotated, so the link in an old email never breaks.
     product_updates_opt_in = Column(String, default="0")   # "1"/"0"
     marketing_opt_in       = Column(String, default="0")   # "1"/"0"
     unsubscribe_token      = Column(String, unique=True, nullable=True, index=True)

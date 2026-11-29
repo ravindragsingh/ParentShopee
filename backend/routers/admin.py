@@ -147,13 +147,11 @@ def admin_list_families(db: Session = Depends(get_db), user: DBUser = Depends(re
 @router.get("/api/admin/email-consent")
 def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
     """Who has consented to product-update and/or marketing emails, and who
-    hasn't -- only ever asked of a primary guardian at registration (see
-    register_finalize/google_complete), so co-guardians, kids, and admins
-    are never included here and are never emailed either kind directly."""
-    guardians = db.query(DBUser).filter(
-        DBUser.role == "guardian",
-        DBUser.co_guardian_of.is_(None),
-    ).order_by(DBUser.created_at.desc()).all()
+    hasn't -- both primary guardians and co-guardians (role="guardian"
+    either way), since a co-guardian with their own email on file is just
+    as reachable as the primary guardian. Kids and admins are never
+    included here and are never emailed either kind."""
+    guardians = db.query(DBUser).filter(DBUser.role == "guardian").order_by(DBUser.created_at.desc()).all()
     return ok([
         {
             "id": g.id,
@@ -161,6 +159,7 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
             "email": g.email,
             "username": g.username,
             "createdAt": g.created_at,
+            "type": "Co-Guardian" if g.co_guardian_of else "Primary Guardian",
             "productUpdatesOptIn": g.product_updates_opt_in == "1",
             "marketingOptIn": g.marketing_opt_in == "1",
         }
@@ -191,7 +190,6 @@ def admin_send_bulk_email(
     opt_in_column = DBUser.product_updates_opt_in if body.category == "product_updates" else DBUser.marketing_opt_in
     recipients = db.query(DBUser).filter(
         DBUser.role == "guardian",
-        DBUser.co_guardian_of.is_(None),
         opt_in_column == "1",
         DBUser.email.isnot(None),
     ).all()
