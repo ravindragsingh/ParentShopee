@@ -150,6 +150,8 @@ class AdminBulkEmailBody(BaseModel):
     category: str   # "product_updates" | "marketing" -- must match an opt-in column
     subject: str
     message: str
+    recipientIds: Optional[List[str]] = None   # narrows the send to this subset of
+    # whoever's actually opted into `category` -- never expands it, see admin_send_bulk_email
 
 class MessageBody(BaseModel):
     receiver_id: str

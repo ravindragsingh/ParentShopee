@@ -1166,11 +1166,21 @@ function EmailConsentPanel() {
   const [category, setCategory] = useState('product_updates')
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
+  const [excludedIds, setExcludedIds] = useState(new Set()) // recipients unchecked out of this one send
   const [confirming, setConfirming] = useState(false)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [sendResult, setSendResult] = useState('')
   const composeTextareaRef = useRef(null)
+
+  function toggleRecipient(id) {
+    setExcludedIds(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+    setConfirming(false)
+  }
 
   useEffect(() => {
     api.adminEmailConsent()
@@ -1190,17 +1200,20 @@ function EmailConsentPanel() {
 
   const productUpdatesCount = rows.filter(r => r.productUpdatesOptIn).length
   const marketingCount = rows.filter(r => r.marketingOptIn).length
-  const recipientCount = category === 'product_updates' ? productUpdatesCount : marketingCount
+  const eligibleRecipients = rows.filter(r => category === 'product_updates' ? r.productUpdatesOptIn : r.marketingOptIn)
+  const selectedRecipients = eligibleRecipients.filter(r => !excludedIds.has(r.id))
+  const recipientCount = selectedRecipients.length
 
   async function handleSend() {
     if (!confirming) { setConfirming(true); return }
     setSending(true)
     setSendError('')
     try {
-      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim())
+      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id))
       setSendResult(result.message)
       setSubject('')
       setMessage('')
+      setExcludedIds(new Set())
       setConfirming(false)
       setComposing(false)
     } catch (err) {
@@ -1244,7 +1257,7 @@ function EmailConsentPanel() {
             ].map(c => (
               <button
                 key={c.id}
-                onClick={() => { setCategory(c.id); setConfirming(false) }}
+                onClick={() => { setCategory(c.id); setExcludedIds(new Set()); setConfirming(false) }}
                 style={{
                   padding: '7px 14px', borderRadius: 8, border: `1px solid ${category === c.id ? '#0d9488' : '#e2e8f0'}`,
                   background: category === c.id ? '#f0fdfa' : '#fff', color: category === c.id ? '#0d9488' : '#64748b',
@@ -1262,6 +1275,33 @@ function EmailConsentPanel() {
             placeholder="Subject"
             style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 10, boxSizing: 'border-box' }}
           />
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Recipients ({recipientCount} of {eligibleRecipients.length} selected)
+          </div>
+          <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 12 }}>
+            {eligibleRecipients.length === 0 ? (
+              <div style={{ padding: '10px 14px', fontSize: '0.8rem', color: '#94a3b8' }}>No one is currently opted into this category.</div>
+            ) : (
+              eligibleRecipients.map(r => {
+                const checked = !excludedIds.has(r.id)
+                return (
+                  <label
+                    key={r.id}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px',
+                      borderBottom: '1px solid #f1f5f9', cursor: 'pointer', fontSize: '0.82rem',
+                      background: checked ? '#fff' : '#fafafa', opacity: checked ? 1 : 0.55,
+                    }}
+                  >
+                    <input type="checkbox" checked={checked} onChange={() => toggleRecipient(r.id)} />
+                    <span style={{ color: '#1e293b', fontWeight: 600 }}>{r.name}</span>
+                    <span style={{ color: '#94a3b8' }}>{r.email}</span>
+                  </label>
+                )
+              })
+            )}
+          </div>
 
           <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
             <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '**')} style={toolbarBtnStyle} title="Bold selected text">
@@ -1299,7 +1339,7 @@ function EmailConsentPanel() {
               {sending ? 'Sending…' : confirming ? `Confirm & Send to ${recipientCount}` : 'Review & Send'}
             </button>
             <button
-              onClick={() => { setComposing(false); setConfirming(false); setSendError('') }}
+              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()) }}
               className="btn"
               style={{ padding: '7px 18px', fontSize: '0.85rem', background: '#f1f5f9', color: '#475569' }}
             >

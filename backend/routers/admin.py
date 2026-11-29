@@ -172,11 +172,15 @@ def admin_send_bulk_email(
     body: AdminBulkEmailBody, background_tasks: BackgroundTasks,
     db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin),
 ):
-    """Sends subject/message to every primary guardian currently opted into
-    body.category -- never to co-guardians, kids, or anyone who hasn't
-    consented to that specific category (checked fresh here, not against
-    whatever list the admin was looking at when they clicked send, so a
-    last-second unsubscribe is still honored). Refuses outright if
+    """Sends subject/message to every guardian (primary or co-guardian)
+    currently opted into body.category -- never to kids, or anyone who
+    hasn't consented to that specific category (checked fresh here, not
+    against whatever list the admin was looking at when they clicked send,
+    so a last-second unsubscribe is still honored). body.recipientIds, if
+    given, narrows that eligible set further (the admin unchecked someone
+    in the compose UI) -- it's applied as an additional filter on top of
+    the opt-in check, so it can only ever shrink the list, never add
+    someone who isn't actually eligible. Refuses outright if
     COMPANY_MAILING_ADDRESS isn't set, since every send needs it in the
     footer (see email_utils.send_marketing_email). Actual sends happen in
     the background so this responds immediately regardless of list size."""
@@ -188,11 +192,14 @@ def admin_send_bulk_email(
         fail("Set COMPANY_MAILING_ADDRESS before sending any marketing/product-update email.", 400)
 
     opt_in_column = DBUser.product_updates_opt_in if body.category == "product_updates" else DBUser.marketing_opt_in
-    recipients = db.query(DBUser).filter(
+    query = db.query(DBUser).filter(
         DBUser.role == "guardian",
         opt_in_column == "1",
         DBUser.email.isnot(None),
-    ).all()
+    )
+    if body.recipientIds is not None:
+        query = query.filter(DBUser.id.in_(body.recipientIds))
+    recipients = query.all()
     if not recipients:
         fail("No guardians are currently opted into that category.", 400)
 
