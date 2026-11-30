@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -10,6 +10,7 @@ from schemas import (
     AdminTopicCreate, AdminTopicUpdate,
 )
 from seed import AGE_BANDS, QUEST_AGE_BANDS
+from story_audio import regenerate_story_audio_sync
 
 router = APIRouter()
 
@@ -159,11 +160,18 @@ def admin_update_module(module_id: str, body: AdminModuleMetaUpdate, db: Session
 
 
 @router.put("/api/admin/content/modules/{module_id}/content")
-def admin_update_module_content(module_id: str, body: AdminModuleContentUpdate, db: Session = Depends(get_db), user: DBUser = Depends(require_admin)):
+def admin_update_module_content(module_id: str, body: AdminModuleContentUpdate, background_tasks: BackgroundTasks, db: Session = Depends(get_db), user: DBUser = Depends(require_admin)):
     module = db.query(DBLearningModule).get(module_id)
     if not module: fail("Module not found", 404)
     module.content = body.content
     db.commit()
+    if module.section in ("moral-story", "bedtime-story"):
+        # Pre-generated narration audio (see story_audio.py) is keyed by a
+        # hash of the content, so editing a story's text here leaves its old
+        # audio in place until this regenerates the new version -- runs
+        # after the response so saving a story's text is never slowed down
+        # waiting on a TTS call.
+        background_tasks.add_task(regenerate_story_audio_sync, module_id)
     return ok(_module_dict(module, with_content=True))
 
 

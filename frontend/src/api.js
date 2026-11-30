@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4001'
+export const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4001'
 
 function getToken() {
   return localStorage.getItem('token')

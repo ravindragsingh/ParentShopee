@@ -1,11 +1,13 @@
 import asyncio
 import os
 import traceback
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import Response as StarletteResponse
@@ -17,6 +19,7 @@ from email_utils import send_email
 from bedtime_stories_seed import seed_bedtime_stories
 from moral_stories_seed import seed_moral_stories
 from seed import backfill_sample_ids, ensure_demo_accounts, migrate_legacy_learning_content, reconcile_custom_item_counts, seed_db
+from story_audio import start_story_audio_backfill
 from models import DBUser
 from routers import admin, admin_content, auth, bedtime_stories, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
 
@@ -28,6 +31,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Pre-generated story narration (see story_audio.py) lives under here and is
+# served as plain static files -- created up front since StaticFiles errors
+# out at startup if the directory doesn't exist yet (a fresh checkout/DB).
+_STATIC_DIR = Path(__file__).parent / "static"
+(_STATIC_DIR / "story_audio").mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 class MaxBodySizeMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: StarletteRequest, call_next):
@@ -350,6 +360,11 @@ def startup():
         seed_bedtime_stories(db5)
     finally:
         db5.close()
+
+    # Pre-generate (or backfill) narration audio for every Bedtime/Moral
+    # Stories module -- see story_audio.py. Runs in its own background
+    # thread so a slow TTS backlog never delays the app accepting requests.
+    start_story_audio_backfill()
 
 # ── Entry point ────────────────────────────────────────────────────────────────
 

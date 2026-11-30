@@ -10,6 +10,7 @@ from helpers import get_family_id, now
 from models import DBFamilyLearningSetting, DBLearningCompletion, DBLearningModule, DBTransaction, DBUser, DBWallet
 from responses import fail, ok
 from schemas import LearningCompleteBody, LearningPointsUpdate, LearningVisibilityUpdate
+from story_audio import audio_url_for
 
 router = APIRouter()
 
@@ -153,7 +154,10 @@ def get_moral_story_content(module_id: str, db: Session = Depends(get_db), user:
         ).first()
         if not _kid_allowed(setting, user.id):
             fail("This isn't available yet -- ask your guardian to enable it", 403)
-    return ok(module.content)
+    # audioUrl is None until the pre-generated narration backfill/regen job
+    # (see story_audio.py) catches up with this story's current content --
+    # StoryReader.jsx falls back to the browser's own speechSynthesis until then.
+    return ok({**module.content, "audioUrl": audio_url_for(module.id, module.content)})
 
 
 def _get_or_create_setting(db: Session, family_id: str, module_id: str) -> DBFamilyLearningSetting:

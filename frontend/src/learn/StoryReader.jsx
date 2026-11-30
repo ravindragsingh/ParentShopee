@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { BASE_URL } from '../api.js'
 
 // Stored title is "Story Name · Ages X–Y" -- see StoriesTab.jsx's own copy
 // of this same helper for why the age band exists and why a kid never sees it.
@@ -118,6 +119,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
   const [phase, setPhase] = useState('story') // 'story' | 'quiz' | 'result'
   const [reading, setReading] = useState(false)
   const bestVoiceRef = useRef(null)
+  const audioRef = useRef(null)
   const [quizIndex, setQuizIndex] = useState(0)
   const [answers, setAnswers] = useState([])
   const [selected, setSelected] = useState(null)
@@ -136,15 +138,52 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
   }, [module.id])
 
   useEffect(() => {
-    return () => window.speechSynthesis?.cancel()
+    return () => {
+      window.speechSynthesis?.cancel()
+      audioRef.current?.pause()
+    }
   }, [])
 
-  async function toggleReadAloud() {
+  // Pre-generated narration (see backend/story_audio.py) is the real thing a
+  // kid hears whenever it exists -- a human-sounding neural voice recorded
+  // once for this exact story, not synthesized live by whatever voice the
+  // device happens to have installed. `content.audioUrl` is only null for a
+  // story whose audio hasn't been generated yet (just-edited content, or a
+  // brand new story the backend's backfill job hasn't reached), in which
+  // case this falls back to the old live browser TTS so read-aloud still
+  // works immediately either way.
+  function toggleReadAloud() {
     if (reading) {
       window.speechSynthesis?.cancel()
+      audioRef.current?.pause()
       setReading(false)
       return
     }
+    if (content.audioUrl) {
+      playPreGeneratedAudio()
+    } else {
+      speakWithBrowserTts()
+    }
+  }
+
+  function playPreGeneratedAudio() {
+    // content.audioUrl is a path on the BACKEND (e.g. "/static/story_audio/
+    // ...mp3"), not the frontend origin this page is served from, so it has
+    // to be resolved against the API's own base URL -- same as every other
+    // backend call this app makes (see api.js's BASE_URL), just for a plain
+    // <audio> src instead of a fetch().
+    const absoluteUrl = `${BASE_URL}${content.audioUrl}`
+    if (!audioRef.current || audioRef.current.src !== absoluteUrl) {
+      audioRef.current = new Audio(absoluteUrl)
+      audioRef.current.onended = () => setReading(false)
+      audioRef.current.onerror = () => { setReading(false); speakWithBrowserTts() }
+    }
+    audioRef.current.currentTime = 0
+    audioRef.current.play().catch(() => { setReading(false); speakWithBrowserTts() })
+    setReading(true)
+  }
+
+  async function speakWithBrowserTts() {
     if (!window.speechSynthesis) return
     if (!bestVoiceRef.current) bestVoiceRef.current = pickBestVoice(await voices())
     window.speechSynthesis.cancel()
@@ -213,6 +252,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
 
   async function finishNoQuiz() {
     window.speechSynthesis?.cancel()
+    audioRef.current?.pause()
     setReading(false)
     if (previewMode) {
       setResult({ alreadyCompleted: false, pointsAwarded: 0, preview: true })
