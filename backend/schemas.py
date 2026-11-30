@@ -154,6 +154,10 @@ class AdminBulkEmailBody(BaseModel):
     # whoever's actually opted into `category` -- never expands it, see admin_send_bulk_email
     imageUrl: Optional[str] = None   # from admin_upload_marketing_image's response, if the
     # admin attached one -- passed straight through to email_utils.send_marketing_email
+    customEmails: Optional[List[str]] = None   # hand-typed addresses to send to in addition
+    # to the opted-in list above, regardless of opt-in status or whether they belong to a
+    # registered user at all -- the one deliberate exception to the opt-in-only rule, see
+    # admin_send_bulk_email
 
 class MessageBody(BaseModel):
     receiver_id: str

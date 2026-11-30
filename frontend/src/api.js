@@ -283,7 +283,7 @@ export const api = {
   // Admin
   adminFamilies:           ()              => request('GET', '/api/admin/families'),
   adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
-  adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl }),
+  adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl, customEmails) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl, customEmails }),
   adminFamilyChores:       (familyId)      => request('GET', `/api/admin/family/${familyId}/chores`),
   adminFamilyTransactions: (familyId)      => request('GET', `/api/admin/family/${familyId}/transactions`),
   adminFamilyShop:         (familyId)      => request('GET', `/api/admin/family/${familyId}/shop`),

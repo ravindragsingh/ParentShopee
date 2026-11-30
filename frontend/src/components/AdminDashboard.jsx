@@ -1167,6 +1167,7 @@ function EmailConsentPanel() {
   const [subject, setSubject] = useState('')
   const [message, setMessage] = useState('')
   const [excludedIds, setExcludedIds] = useState(new Set()) // recipients unchecked out of this one send
+  const [customEmailsText, setCustomEmailsText] = useState('') // comma/newline-separated, sent regardless of opt-in
   const [confirming, setConfirming] = useState(false)
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
@@ -1222,18 +1223,25 @@ function EmailConsentPanel() {
   const marketingCount = rows.filter(r => r.marketingOptIn).length
   const eligibleRecipients = rows.filter(r => category === 'product_updates' ? r.productUpdatesOptIn : r.marketingOptIn)
   const selectedRecipients = eligibleRecipients.filter(r => !excludedIds.has(r.id))
-  const recipientCount = selectedRecipients.length
+  // Split on commas, newlines, or whitespace -- whatever someone pastes a
+  // list of addresses in as. Deduped against each other and against the
+  // opted-in list above isn't attempted here; the backend already dedupes
+  // (case-insensitively) and validates format, this is just for the count
+  // shown in the confirm banner below.
+  const customEmails = customEmailsText.split(/[,\n\s]+/).map(s => s.trim()).filter(Boolean)
+  const recipientCount = selectedRecipients.length + customEmails.length
 
   async function handleSend() {
     if (!confirming) { setConfirming(true); return }
     setSending(true)
     setSendError('')
     try {
-      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id), imageUrl)
+      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id), imageUrl, customEmails)
       setSendResult(result.message)
       setSubject('')
       setMessage('')
       setExcludedIds(new Set())
+      setCustomEmailsText('')
       setConfirming(false)
       setComposing(false)
       setImageUrl(null)
@@ -1336,7 +1344,7 @@ function EmailConsentPanel() {
           {imageError && <div className="error-msg" style={{ marginBottom: 10 }}>{imageError}</div>}
 
           <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
-            Recipients ({recipientCount} of {eligibleRecipients.length} selected)
+            Recipients ({selectedRecipients.length} of {eligibleRecipients.length} selected)
           </div>
           <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 12 }}>
             {eligibleRecipients.length === 0 ? (
@@ -1362,6 +1370,17 @@ function EmailConsentPanel() {
             )}
           </div>
 
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Also send to <span style={{ fontWeight: 400, color: '#94a3b8' }}>(any email, comma or newline separated — sent regardless of opt-in status)</span>
+          </div>
+          <textarea
+            value={customEmailsText}
+            onChange={e => { setCustomEmailsText(e.target.value); setConfirming(false) }}
+            placeholder="e.g. you@example.com, prospect@example.com"
+            rows={2}
+            style={{ width: '100%', resize: 'vertical', marginBottom: 12, padding: '8px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem', fontFamily: 'inherit', boxSizing: 'border-box' }}
+          />
+
           <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
             <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '**')} style={toolbarBtnStyle} title="Bold selected text">
               <strong>B</strong>
@@ -1384,7 +1403,8 @@ function EmailConsentPanel() {
 
           {confirming && (
             <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '10px 14px', marginBottom: 10, fontSize: '0.83rem' }}>
-              This will email <strong>{recipientCount}</strong> guardian{recipientCount === 1 ? '' : 's'} currently opted into {category === 'product_updates' ? 'product updates' : 'marketing'}. This can't be undone once sent.
+              This will email <strong>{selectedRecipients.length}</strong> guardian{selectedRecipients.length === 1 ? '' : 's'} currently opted into {category === 'product_updates' ? 'product updates' : 'marketing'}
+              {customEmails.length > 0 && <> plus <strong>{customEmails.length}</strong> custom address{customEmails.length === 1 ? '' : 'es'} (sent regardless of opt-in status)</>}. This can't be undone once sent.
             </div>
           )}
 
@@ -1398,7 +1418,7 @@ function EmailConsentPanel() {
               {sending ? 'Sending…' : confirming ? `Confirm & Send to ${recipientCount}` : 'Review & Send'}
             </button>
             <button
-              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()); setImageUrl(null); setImageError('') }}
+              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()); setCustomEmailsText(''); setImageUrl(null); setImageError('') }}
               className="btn"
               style={{ padding: '7px 18px', fontSize: '0.85rem', background: '#f1f5f9', color: '#475569' }}
             >
@@ -1406,7 +1426,7 @@ function EmailConsentPanel() {
             </button>
           </div>
           {recipientCount === 0 && (
-            <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 8 }}>No one is currently opted into this category.</div>
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 8 }}>No one is currently opted into this category, and no custom email was entered.</div>
           )}
         </div>
       )}

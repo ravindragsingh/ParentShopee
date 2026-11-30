@@ -206,17 +206,23 @@ def admin_send_bulk_email(
     db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin),
 ):
     """Sends subject/message to every guardian (primary or co-guardian)
-    currently opted into body.category -- never to kids, or anyone who
-    hasn't consented to that specific category (checked fresh here, not
-    against whatever list the admin was looking at when they clicked send,
-    so a last-second unsubscribe is still honored). body.recipientIds, if
-    given, narrows that eligible set further (the admin unchecked someone
-    in the compose UI) -- it's applied as an additional filter on top of
-    the opt-in check, so it can only ever shrink the list, never add
-    someone who isn't actually eligible. Refuses outright if
-    COMPANY_MAILING_ADDRESS isn't set, since every send needs it in the
-    footer (see email_utils.send_marketing_email). Actual sends happen in
-    the background so this responds immediately regardless of list size."""
+    currently opted into body.category, PLUS any address in
+    body.customEmails. body.recipientIds, if given, can only narrow that
+    opted-in set further (the admin unchecked someone in the compose UI),
+    never expand it -- checked fresh here, not against whatever list the
+    admin was looking at when they clicked send, so a last-second
+    unsubscribe is still honored. customEmails is the one deliberate
+    exception to that opt-in-only rule: an admin can type in literally any
+    address and this sends to it regardless of opt-in status or whether it
+    belongs to a registered user at all (the admin's own test inbox, a
+    prospect, anyone) -- explicit, one send at a time, not a loophole
+    anywhere else in this flow. A custom email that happens to match an
+    existing user's gets that user's real name and a working unsubscribe
+    link; one that doesn't gets a generic greeting and a mailto-based
+    opt-out instead (see email_utils.build_marketing_footer). Refuses
+    outright if COMPANY_MAILING_ADDRESS isn't set, since every send needs
+    it in the footer. Actual sends happen in the background so this
+    responds immediately regardless of list size."""
     if body.category not in ("product_updates", "marketing"):
         fail("Unknown email category.", 400)
     if not body.subject.strip() or not body.message.strip():
@@ -233,15 +239,44 @@ def admin_send_bulk_email(
     if body.recipientIds is not None:
         query = query.filter(DBUser.id.in_(body.recipientIds))
     recipients = query.all()
-    if not recipients:
-        fail("No guardians are currently opted into that category.", 400)
 
+    custom_emails = []
+    for raw in (body.customEmails or []):
+        addr = raw.strip()
+        if not addr:
+            continue
+        if not EMAIL_RE.match(addr):
+            fail(f'"{addr}" doesn\'t look like a valid email address.', 400)
+        custom_emails.append(addr)
+
+    if not recipients and not custom_emails:
+        fail("No guardians are currently opted into that category, and no custom email was given.", 400)
+
+    subject, message = body.subject.strip(), body.message.strip()
+    sent_emails = set()
+    send_count = 0
     for recipient in recipients:
+        sent_emails.add(recipient.email.lower())
         background_tasks.add_task(
-            send_marketing_email, recipient, body.subject.strip(), body.message.strip(), body.category, body.imageUrl,
+            send_marketing_email, recipient.email, recipient.name, subject, message,
+            body.category, body.imageUrl, recipient.unsubscribe_token,
         )
+        send_count += 1
 
-    return ok({"message": f"Queued to send to {len(recipients)} recipient(s).", "recipientCount": len(recipients)})
+    for addr in custom_emails:
+        if addr.lower() in sent_emails:
+            continue  # already getting it via the opted-in list above
+        sent_emails.add(addr.lower())
+        matching_user = db.query(DBUser).filter(func.lower(DBUser.email) == addr.lower()).first()
+        to_name = matching_user.name if matching_user else "there"
+        unsubscribe_token = matching_user.unsubscribe_token if matching_user else None
+        background_tasks.add_task(
+            send_marketing_email, addr, to_name, subject, message,
+            body.category, body.imageUrl, unsubscribe_token,
+        )
+        send_count += 1
+
+    return ok({"message": f"Queued to send to {send_count} recipient(s).", "recipientCount": send_count})
 
 
 @router.get("/api/admin/family/{family_id}/chores")
