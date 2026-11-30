@@ -14,10 +14,11 @@ import models  # noqa: F401 — import ensures all tables are registered on Base
 from config import CONTACT_EMAIL
 from database import SessionLocal, engine, Base
 from email_utils import send_email
+from bedtime_stories_seed import seed_bedtime_stories
 from moral_stories_seed import seed_moral_stories
 from seed import backfill_sample_ids, ensure_demo_accounts, migrate_legacy_learning_content, reconcile_custom_item_counts, seed_db
 from models import DBUser
-from routers import admin, admin_content, auth, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
+from routers import admin, admin_content, auth, bedtime_stories, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
 
 app = FastAPI(title="Reward Ur Kids API")
 
@@ -84,6 +85,7 @@ app.include_router(admin_content.router)
 app.include_router(daily_chores.router)
 app.include_router(future_ready.router)
 app.include_router(moral_stories.router)
+app.include_router(bedtime_stories.router)
 app.include_router(quests.router)
 app.include_router(reading_log.router)
 app.include_router(referrals.router)
@@ -340,6 +342,14 @@ def startup():
         seed_moral_stories(db4)
     finally:
         db4.close()
+
+    # Same insert-if-missing seed for the starter Bedtime Stories catalog --
+    # see bedtime_stories_seed.py.
+    db5 = SessionLocal()
+    try:
+        seed_bedtime_stories(db5)
+    finally:
+        db5.close()
 
 # ── Entry point ────────────────────────────────────────────────────────────────
 

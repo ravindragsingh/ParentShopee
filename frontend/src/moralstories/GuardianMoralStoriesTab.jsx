@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '../api.js'
-import StoryReader from './StoryReader.jsx'
+import StoryReader from '../learn/StoryReader.jsx'
 import Toggle from '../futureready/Toggle.jsx'
 import { topicMeta } from './topicMeta.js'
 
@@ -234,6 +234,9 @@ export default function GuardianMoralStoriesTab({ onDetailChange } = {}) {
         module={previewModule}
         onExit={() => setPreviewModule(null)}
         previewMode
+        getContent={api.getMoralStoryContent}
+        completeStory={api.completeMoralStory}
+        topicMeta={topicMeta}
       />
     )
   }

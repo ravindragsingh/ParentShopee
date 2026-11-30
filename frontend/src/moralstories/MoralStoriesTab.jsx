@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '../api.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import StoryReader from './StoryReader.jsx'
+import StoryReader from '../learn/StoryReader.jsx'
 import { topicMeta } from './topicMeta.js'
 
 function NewBadge() {
@@ -102,6 +102,9 @@ export default function MoralStoriesTab({ onBalanceChange, onDetailChange }) {
         module={playingModule}
         onExit={() => setPlayingModule(null)}
         onCompleted={handleCompleted}
+        getContent={api.getMoralStoryContent}
+        completeStory={api.completeMoralStory}
+        topicMeta={topicMeta}
       />
     )
   }

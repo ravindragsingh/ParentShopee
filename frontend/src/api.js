@@ -139,6 +139,14 @@ export const api = {
   completeMoralStory: (moduleId, score, total) => request('POST', `/api/moral-stories/${moduleId}/complete`, { score, total }),
   resetMoralStoryCompletion: (moduleId, kidId) => request('DELETE', `/api/moral-stories/${moduleId}/completion/${kidId}`),
 
+  // Bedtime Stories -- same shape as Moral Stories, no quiz/score involved
+  getBedtimeStories: () => request('GET', '/api/bedtime-stories'),
+  getBedtimeStoryContent: (moduleId) => request('GET', `/api/bedtime-stories/${moduleId}/content`),
+  setBedtimeStoryVisibility: (moduleId, enabled, kidIds = null) => request('PUT', `/api/bedtime-stories/${moduleId}/visibility`, { enabled, kidIds }),
+  setBedtimeStoryPoints: (moduleId, points) => request('PUT', `/api/bedtime-stories/${moduleId}/points`, { points }),
+  completeBedtimeStory: (moduleId) => request('POST', `/api/bedtime-stories/${moduleId}/complete`),
+  resetBedtimeStoryCompletion: (moduleId, kidId) => request('DELETE', `/api/bedtime-stories/${moduleId}/completion/${kidId}`),
+
   // Quests
   getQuests: () => request('GET', '/api/quests'),
   getQuestContent: (moduleId) => request('GET', `/api/quests/${moduleId}/content`),

@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api.js'
-import { topicMeta } from './topicMeta.js'
 
 // Stored title is "Story Name · Ages X–Y" -- see MoralStoriesTab.jsx's own
 // copy of this same helper for why the age band exists and why a kid never
@@ -71,15 +69,20 @@ function pickBestVoice(list) {
     || list[0] || null
 }
 
-// Moral Stories gets its own reader instead of reusing Future-Ready's
-// LessonModule -- that one is a slide-by-slide lesson deck (swipe, dot
-// progress, one sentence at a time), which reads like an app, not a story.
-// This renders the whole thing as one continuous, illustrated page a kid
-// scrolls through -- closer to an actual storybook -- then moves into the
-// same quiz/result shape every other Learn & Grow section uses, so a
-// guardian previewing it or a kid finishing it sees familiar scoring and
-// celebration either way.
-export default function StoryReader({ module, onExit, onCompleted, previewMode = false }) {
+// Shared by Moral Stories and Bedtime Stories -- both are the same
+// {"slides": [...]} storybook shape, just with (Moral Stories) or without
+// (Bedtime Stories) a `quiz`. Renders the whole thing as one continuous,
+// illustrated page a kid scrolls through -- closer to an actual storybook
+// than a slide-by-slide lesson deck -- then either moves into a quiz/result
+// (Moral Stories) or straight to a no-score "finished" celebration (Bedtime
+// Stories), decided purely by whether `content.quiz` has anything in it.
+//
+// `getContent`/`completeStory` are injected by the caller (MoralStoriesTab's
+// api.getMoralStoryContent/completeMoralStory vs BedtimeStoriesTab's
+// api.getBedtimeStoryContent/completeBedtimeStory) so this component never
+// needs to know which section it's actually talking to. `topicMeta` is
+// likewise the caller's own color/description lookup for its own topics.
+export default function StoryReader({ module, onExit, onCompleted, previewMode = false, getContent, completeStory, topicMeta }) {
   const [content, setContent] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [phase, setPhase] = useState('story') // 'story' | 'quiz' | 'result'
@@ -96,7 +99,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
 
   useEffect(() => {
     let cancelled = false
-    api.getMoralStoryContent(module.id)
+    getContent(module.id)
       .then(data => { if (!cancelled) setContent(data) })
       .catch(err => { if (!cancelled) setLoadError(err.message || "This story isn't ready yet.") })
     return () => { cancelled = true }
@@ -132,7 +135,8 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     return <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>Loading story…</div>
   }
 
-  const score = answers.reduce((s, a, i) => s + (a === content.quiz[i].correctIndex ? 1 : 0), 0)
+  const hasQuiz = content.quiz && content.quiz.length > 0
+  const score = hasQuiz ? answers.reduce((s, a, i) => s + (a === content.quiz[i].correctIndex ? 1 : 0), 0) : 0
 
   function handleChoice(idx) {
     if (selected !== null) return
@@ -159,9 +163,31 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     setSubmitting(true)
     setError('')
     try {
-      const res = await api.completeMoralStory(module.id, finalScore, content.quiz.length)
+      const res = await completeStory(module.id, finalScore, content.quiz.length)
       setResult(res)
       if (res.passed && !res.alreadyCompleted) onCompleted?.(res.pointsAwarded)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSubmitting(false)
+      setPhase('result')
+    }
+  }
+
+  async function finishNoQuiz() {
+    window.speechSynthesis?.cancel()
+    setReading(false)
+    if (previewMode) {
+      setResult({ alreadyCompleted: false, pointsAwarded: 0, preview: true })
+      setPhase('result')
+      return
+    }
+    setSubmitting(true)
+    setError('')
+    try {
+      const res = await completeStory(module.id)
+      setResult(res)
+      if (!res.alreadyCompleted) onCompleted?.(res.pointsAwarded)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -302,10 +328,11 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
 
           <button
             className="btn btn-green"
-            onClick={() => { window.speechSynthesis?.cancel(); setReading(false); setPhase('quiz') }}
+            onClick={() => (hasQuiz ? setPhase('quiz') : finishNoQuiz())}
+            disabled={submitting}
             style={{ width: '100%' }}
           >
-            The End · Answer a few questions 📝
+            {hasQuiz ? 'The End · Answer a few questions 📝' : submitting ? 'Saving…' : 'The End · Sweet dreams 🌙'}
           </button>
         </div>
       )}
@@ -360,6 +387,27 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
       {phase === 'result' && (
         error ? (
           <div className="error-msg">{error}</div>
+        ) : !hasQuiz ? (
+          <div className="result-celebration" style={{ textAlign: 'center', padding: '34px 20px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 16 }}>
+            <div className="nova-flyby" aria-hidden="true">🌙</div>
+            <div className="mega-confetti" aria-hidden="true">
+              {['🎉', '✨', '⭐', '🎊', '🌟', '💫'].map((p, i) => (
+                <span key={i} className={`confetti-piece mc-${i}`}>{p}</span>
+              ))}
+            </div>
+            <div style={{ fontSize: '2.6rem', marginBottom: 8 }}>🌙</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#166534' }}>
+              The End
+            </div>
+            <div style={{ fontSize: '0.9rem', color: '#64748b', marginTop: 8 }}>
+              {result.preview
+                ? `This is a preview — kids earn ${module.points} points for reading this story.`
+                : result.alreadyCompleted
+                ? "You've already earned points for this story — sweet dreams!"
+                : `You earned ${result.pointsAwarded} points! 🌟`}
+            </div>
+            <button className="btn btn-green" style={{ marginTop: 18 }} onClick={onExit}>Back</button>
+          </div>
         ) : result?.passed ? (
           <div className="result-celebration" style={{ textAlign: 'center', padding: '34px 20px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 16 }}>
             <div className="nova-flyby" aria-hidden="true">📖</div>

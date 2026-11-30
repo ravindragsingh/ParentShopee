@@ -129,6 +129,13 @@ function GuardianHelp() {
         <Tip emoji="📊" text="Each kid gets a genre breakdown and a 7-day reading streak calendar, visible in both their own Reading Log tab and yours." />
       </Section>
 
+      <Section icon="🌙" title="Bedtime & Moral Stories">
+        <Tip emoji="🌙" text="One section, two tabs: '🌙 Bedtime' is calm, illustrated stories for winding down — no quiz, just a flat point value for reading. '🤝 Moral Lessons' is a short story with a quiz after, same points-on-passing model as Future-Ready." />
+        <Tip emoji="🎚️" text="Both work exactly like Future-Ready for visibility — turn on the age band that fits your kid (and even narrow it to specific kids), and set how many points it earns." />
+        <Tip emoji="▶️" text="Preview any story yourself before turning it on, in either tab." />
+        <Tip emoji="🔁" text="Already read/completed by a kid? Use the ↺ next to their name to let them read or complete it again for a fresh payout." />
+      </Section>
+
       <Section icon="🎁" title="Award Bonus & Remove Points">
         <Tip emoji="🎁" text="On the Kids page, click 'Award Bonus' or 'Remove Points' on a child's card to adjust their balance for anything outside the chore list — good behaviour, extra effort, or a consequence." />
         <Tip emoji="✅" text="Use the quick-select buttons (5, 10, 15, 20, 50 pts) or type a custom amount." />
@@ -260,6 +267,12 @@ function KidHelp() {
         <Tip emoji="🔥" text="Check your genre breakdown and reading streak calendar right on the Reading Log tab to see your progress." />
       </Section>
 
+      <Section icon="🌙" title="Bedtime & Moral Stories">
+        <Tip emoji="🌙" text="'Bedtime' stories are calm, cozy reads for winding down — no quiz, just read through and you're done." />
+        <Tip emoji="🤝" text="'Moral Lessons' stories teach a lesson, with a few simple questions after — pass them to earn points." />
+        <Tip emoji="🔊" text="Tap the speaker icon to have any story read aloud to you, change the text size with 'Aa', or switch to a dark, cozy look with the moon button." />
+      </Section>
+
       <Section icon="💰" title="Your Wallet">
         <Tip emoji="💰" text="The Wallet tab shows your current point balance and the last 15 transactions." />
         <Tip emoji="🟢" text="Green entries are points you earned from completing chores." />
@@ -318,6 +331,7 @@ export const LOGIN_HELP_CARDS = [
   { icon: '🚀', title: 'Future-Ready Lessons', text: 'Short, interactive lessons on investing, AI, entrepreneurship, communication, and more — automatically matched to each child\'s age, with points for passing the quiz.' },
   { icon: '🎯', title: 'Quests', text: "Hands-on activities, not a quiz — kids try something, write a short note about it, and a guardian reviews and approves it before points are paid out, same as a chore." },
   { icon: '📖', title: 'Reading Log', text: "Assign a book or let kids pick their own, log daily reading progress, and earn points when a guardian approves their finished-book summary — with a genre breakdown and reading streak for every child." },
+  { icon: '🌙', title: 'Bedtime & Moral Stories', text: "Two kinds of stories in one place: calm, illustrated bedtime reads with no quiz, and short moral-lesson stories with a few simple questions after." },
   { icon: '💬', title: 'Stay Connected', text: 'Guardians and kids can message each other inside the app.' },
   { icon: '👪', title: 'Add a Co-Guardian — Two Ways', text: "From the Admin Panel, either set up your co-parent's profile yourself on this device with just a PIN, or invite them by email so they set their own password (or sign in with Google) and use the app independently on any device. If they ever lose that device, you can resend access without starting over." },
   { icon: '🎁', title: 'Refer & Earn', text: "Share your personal invite link or code. Once a referred signup activates, you earn a credit — cash out once you've built up 10, as an Amazon gift card." },
