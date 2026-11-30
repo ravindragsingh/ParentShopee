@@ -103,9 +103,12 @@ _DREAM_GARDEN_10_13 = _bedtime_story("🌱", [
 ])
 
 # (topic_id, age_min, age_max, part_num, story_name, points, story)
+# Each age band has its own distinct story_name even within the same part --
+# see moral_stories_seed.py's _STORIES comment for why (a kid with more than
+# one band enabled would otherwise see identically-named entries).
 _STORIES = [
     ("sleepy-adventures", 4, 6, 1, "The Sleepy Little Star", 8, _SLEEPY_STAR_4_6),
-    ("sleepy-adventures", 7, 9, 1, "The Sleepy Little Star", 10, _SLEEPY_STAR_7_9),
+    ("sleepy-adventures", 7, 9, 1, "Part of the Quiet", 10, _SLEEPY_STAR_7_9),
     ("sleepy-adventures", 10, 13, 1, "The Racing Comet's Rest", 12, _SLEEPY_STAR_10_13),
 
     ("starlight-dreams", 4, 6, 1, "The Dream Weaver's Garden", 8, _DREAM_GARDEN_4_6),

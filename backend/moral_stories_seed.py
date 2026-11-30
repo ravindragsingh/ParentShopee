@@ -357,24 +357,28 @@ _COURAGE_P2_10_13 = _story("😬", [
 ], "If you saw someone being teased, what would it take for you to speak up?")
 
 # (topic_id, age_min, age_max, part_num, story_name, points, story)
-# story_name alone, not story_name + age band: several stories share a name
-# across age bands (the same incident retold at a harder reading level), so
-# the stored title gets "· Ages X–Y" appended below -- otherwise a guardian
-# scanning the topic sees e.g. three identical "The Broken Vase" rows with no
-# way to tell them apart. Kid-facing UI strips that suffix back off (age
-# bands are a guardian-only concept), same convention Future-Ready uses for
-# its own "Part N" suffix.
+# Every story_name is unique even within the same topic+part across age
+# bands -- a few of these started out reusing one name for the same incident
+# retold at a harder reading level (e.g. "The Broken Vase" at all three
+# bands), but that left a kid seeing identically-named entries whenever more
+# than one band was enabled for them, and a guardian with no way to tell rows
+# apart except the age-band suffix. Each age band now gets its own distinct
+# title; the "· Ages X–Y" suffix below is still appended for the guardian's
+# own benefit (which exact version is this), same convention Future-Ready
+# uses for its own "Part N" suffix, but no longer the only thing telling two
+# rows apart. Kid-facing UI strips that suffix back off (age bands are a
+# guardian-only concept).
 _STORIES = [
     ("honesty", 4, 6, 1, "The Broken Vase", 10, _HONESTY_P1_4_6),
-    ("honesty", 7, 9, 1, "The Broken Vase", 12, _HONESTY_P1_7_9),
-    ("honesty", 10, 13, 1, "The Broken Vase", 15, _HONESTY_P1_10_13),
+    ("honesty", 7, 9, 1, "Priya's Big Decision", 12, _HONESTY_P1_7_9),
+    ("honesty", 10, 13, 1, "Worth More Than Before", 15, _HONESTY_P1_10_13),
     ("honesty", 4, 6, 2, "The Lost Toy", 10, _HONESTY_P2_4_6),
     ("honesty", 7, 9, 2, "The Lost Wallet", 12, _HONESTY_P2_7_9),
     ("honesty", 10, 13, 2, "The Overpayment", 15, _HONESTY_P2_10_13),
 
     ("sharing-kindness", 4, 6, 1, "The Shared Umbrella", 10, _SHARING_P1_4_6),
-    ("sharing-kindness", 7, 9, 1, "The Shared Umbrella", 12, _SHARING_P1_7_9),
-    ("sharing-kindness", 10, 13, 1, "The Shared Umbrella", 15, _SHARING_P1_10_13),
+    ("sharing-kindness", 7, 9, 1, "Room for Two", 12, _SHARING_P1_7_9),
+    ("sharing-kindness", 10, 13, 1, "Crossing Over", 15, _SHARING_P1_10_13),
     ("sharing-kindness", 4, 6, 2, "The Last Cookie", 10, _SHARING_P2_4_6),
     ("sharing-kindness", 7, 9, 2, "Lunch for Two", 12, _SHARING_P2_7_9),
     ("sharing-kindness", 10, 13, 2, "Splitting the Prize", 15, _SHARING_P2_10_13),
