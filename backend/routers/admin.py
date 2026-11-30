@@ -2,15 +2,15 @@ from datetime import date
 from uuid import uuid4
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from config import EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS
+from config import COMPANY_MAILING_ADDRESS, EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS
 from content_filter import check_content
 from database import get_db
 from deps import require_full_admin
-from email_utils import send_email, send_reset_email
+from email_utils import send_marketing_email, send_reset_email, send_ticket_reply_email
 from firebase_app import get_firebase_app
 from helpers import (
     chore_dict, delete_family, delete_kid, delete_lone_user, effective_add_limit, generate_inert_credentials,
@@ -24,8 +24,9 @@ from models import (
 )
 from responses import fail, ok
 from schemas import (
-    AddKidBody, AdminChoreUpdate, AdminContentAdminCreate, AdminContentAdminUpdate, AdminLimitsUpdate,
-    AdminMessageUserBody, AdminUserUpdate, CoGuardianBody, ReferralPayoutActionBody, TicketReplyBody, WalletAdjustBody,
+    AddKidBody, AdminBulkEmailBody, AdminChoreUpdate, AdminContentAdminCreate, AdminContentAdminUpdate,
+    AdminLimitsUpdate, AdminMessageUserBody, AdminUserUpdate, CoGuardianBody, ReferralPayoutActionBody,
+    TicketReplyBody, WalletAdjustBody,
 )
 from security import check_pin_complexity
 
@@ -141,6 +142,71 @@ def admin_list_families(db: Session = Depends(get_db), user: DBUser = Depends(re
         })
 
     return ok(result)
+
+
+@router.get("/api/admin/email-consent")
+def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Who has consented to product-update and/or marketing emails, and who
+    hasn't -- both primary guardians and co-guardians (role="guardian"
+    either way), since a co-guardian with their own email on file is just
+    as reachable as the primary guardian. Kids and admins are never
+    included here and are never emailed either kind."""
+    guardians = db.query(DBUser).filter(DBUser.role == "guardian").order_by(DBUser.created_at.desc()).all()
+    return ok([
+        {
+            "id": g.id,
+            "name": g.name,
+            "email": g.email,
+            "username": g.username,
+            "createdAt": g.created_at,
+            "type": "Co-Guardian" if g.co_guardian_of else "Primary Guardian",
+            "productUpdatesOptIn": g.product_updates_opt_in == "1",
+            "marketingOptIn": g.marketing_opt_in == "1",
+        }
+        for g in guardians
+    ])
+
+
+@router.post("/api/admin/email-consent/send")
+def admin_send_bulk_email(
+    body: AdminBulkEmailBody, background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin),
+):
+    """Sends subject/message to every guardian (primary or co-guardian)
+    currently opted into body.category -- never to kids, or anyone who
+    hasn't consented to that specific category (checked fresh here, not
+    against whatever list the admin was looking at when they clicked send,
+    so a last-second unsubscribe is still honored). body.recipientIds, if
+    given, narrows that eligible set further (the admin unchecked someone
+    in the compose UI) -- it's applied as an additional filter on top of
+    the opt-in check, so it can only ever shrink the list, never add
+    someone who isn't actually eligible. Refuses outright if
+    COMPANY_MAILING_ADDRESS isn't set, since every send needs it in the
+    footer (see email_utils.send_marketing_email). Actual sends happen in
+    the background so this responds immediately regardless of list size."""
+    if body.category not in ("product_updates", "marketing"):
+        fail("Unknown email category.", 400)
+    if not body.subject.strip() or not body.message.strip():
+        fail("Subject and message are required.")
+    if not COMPANY_MAILING_ADDRESS:
+        fail("Set COMPANY_MAILING_ADDRESS before sending any marketing/product-update email.", 400)
+
+    opt_in_column = DBUser.product_updates_opt_in if body.category == "product_updates" else DBUser.marketing_opt_in
+    query = db.query(DBUser).filter(
+        DBUser.role == "guardian",
+        opt_in_column == "1",
+        DBUser.email.isnot(None),
+    )
+    if body.recipientIds is not None:
+        query = query.filter(DBUser.id.in_(body.recipientIds))
+    recipients = query.all()
+    if not recipients:
+        fail("No guardians are currently opted into that category.", 400)
+
+    for recipient in recipients:
+        background_tasks.add_task(send_marketing_email, recipient, body.subject.strip(), body.message.strip(), body.category)
+
+    return ok({"message": f"Queued to send to {len(recipients)} recipient(s).", "recipientCount": len(recipients)})
 
 
 @router.get("/api/admin/family/{family_id}/chores")
@@ -684,31 +750,29 @@ def admin_reopen_ticket(ticket_id: str, db: Session = Depends(get_db), user: DBU
 
 
 @router.post("/api/admin/tickets/{ticket_id}/reply")
-def admin_reply_ticket(ticket_id: str, body: TicketReplyBody, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+def admin_reply_ticket(ticket_id: str, body: TicketReplyBody, background_tasks: BackgroundTasks, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
     if not body.message.strip():
         fail("Reply message is required")
     ticket = db.query(DBSupportTicket).filter(DBSupportTicket.id == ticket_id).first()
     if not ticket:
         fail("Ticket not found", 404)
 
+    reply_message = body.message.strip()
     db.add(DBSupportTicketReply(
         id=str(uuid4()), ticket_id=ticket_id, is_admin="1",
-        sender_name="Reward Ur Kids Support", message=body.message.strip(), created_at=now(),
+        sender_name="Reward Ur Kids Support", message=reply_message, created_at=now(),
     ))
     db.commit()
 
+    # Fire-and-forget, same pattern as send_new_ticket_notification -- the
+    # reply is already saved and visible in-app by the time this runs, so a
+    # slow/failed SMTP send here can't turn an already-successful reply into
+    # an error response for the admin.
     to_addr = get_ticket_notification_email(db, ticket)
     if to_addr:
-        send_email(
-            to_addr,
-            f"[Reward Ur Kids] Re: {ticket.subject}",
-            f"Hi {ticket.user_name},\n\n"
-            f"Support replied to your ticket \"{ticket.subject}\":\n\n"
-            f"{body.message.strip()}\n\n"
-            f"Sign in and visit Contact Support to view the full conversation or reply.\n",
-        )
+        background_tasks.add_task(send_ticket_reply_email, ticket, reply_message, to_addr)
 
-    return ok(ticket_dict(ticket, get_ticket_replies(db, ticket_id)))
+    return ok({**ticket_dict(ticket, get_ticket_replies(db, ticket_id)), "emailedTo": to_addr})
 
 
 @router.get("/api/admin/referral-payouts")

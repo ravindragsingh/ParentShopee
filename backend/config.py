@@ -3,7 +3,7 @@ import re
 
 EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
 
-CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "rewardurkids@gmail.com")
+CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "info@rewardurkids.com")
 FRONTEND_URL  = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
 SMTP_HOST     = os.getenv("SMTP_HOST", "smtp.gmail.com")
@@ -23,6 +23,15 @@ EMAIL_FROM    = os.getenv("EMAIL_FROM", SMTP_USER)
 
 if not SMTP_USER or not SMTP_PASSWORD:
     print("[email] WARNING: SMTP_USER and/or SMTP_PASSWORD are not set — outgoing emails will not be sent")
+
+# Required by CAN-SPAM (and good practice generally) in the footer of every
+# marketing/product-update email -- see email_utils.build_marketing_footer.
+# Must be a real postal address this business can be reached at; left blank
+# until someone sets it, since a placeholder here would be worse than an
+# obvious gap.
+COMPANY_MAILING_ADDRESS = os.getenv("COMPANY_MAILING_ADDRESS", "")
+if not COMPANY_MAILING_ADDRESS:
+    print("[email] WARNING: COMPANY_MAILING_ADDRESS env var is not set — required before sending any marketing/product-update email")
 
 # ── Custom chore / shop item limits ─────────────────────────────────────────────
 # Families can add as many chores/rewards as they want by picking from the built-in

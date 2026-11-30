@@ -18,7 +18,7 @@ import {
 // Firebase's own error messages are written for developers, not parents --
 // this maps the handful of codes our flows can actually hit to copy that
 // matches the tone of the rest of the app's error messages.
-function friendlyFirebaseError(err) {
+export function friendlyFirebaseError(err) {
   switch (err?.code) {
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Please sign in instead.'
@@ -96,7 +96,7 @@ export function LegalAgreementSections() {
       </Section>
 
       <Section title="11. Contact">
-        If you have questions about this agreement, please use the Contact Us feature within the app after logging in, or email us directly at rewardurkids@gmail.com.
+        If you have questions about this agreement, please use the Contact Us feature within the app after logging in, or email us directly at info@rewardurkids.com.
       </Section>
     </>
   )
@@ -159,6 +159,44 @@ function Section({ title, children }) {
   )
 }
 
+// A plain opt-in checkbox for an email-consent choice -- deliberately separate
+// from the User Agreement checkbox (legal acceptance of terms) and from each
+// other (product-update consent and marketing consent are tracked and
+// revocable independently -- see DBUser.product_updates_opt_in/marketing_opt_in).
+// Never pre-checked: both start false, same as the User Agreement checkbox,
+// since an opt-in that's already ticked isn't really an opt-in.
+function ConsentCheckbox({ checked, onChange, label }) {
+  return (
+    <div
+      style={{
+        display: 'flex', alignItems: 'flex-start', gap: 10,
+        background: checked ? '#f0fdfa' : '#fafafa',
+        border: `1.5px solid ${checked ? '#2dd4bf' : '#e2e8f0'}`,
+        borderRadius: 10, padding: '10px 14px', marginBottom: 10,
+        transition: 'all 0.2s', cursor: 'pointer',
+      }}
+      onClick={() => onChange(!checked)}
+    >
+      <div
+        role="checkbox"
+        aria-checked={checked}
+        tabIndex={0}
+        onKeyDown={e => (e.key === ' ' || e.key === 'Enter') && onChange(!checked)}
+        style={{
+          flexShrink: 0, width: 20, height: 20, borderRadius: 5, marginTop: 1,
+          border: `2px solid ${checked ? '#0d9488' : '#cbd5e1'}`,
+          background: checked ? '#0d9488' : '#fff',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          transition: 'all 0.15s',
+        }}
+      >
+        {checked && <span style={{ color: '#fff', fontSize: '0.7rem', fontWeight: 900, lineHeight: 1 }}>✓</span>}
+      </div>
+      <div style={{ fontSize: '0.83rem', color: '#334155', lineHeight: 1.5, userSelect: 'none' }}>{label}</div>
+    </div>
+  )
+}
+
 // ── Register form ─────────────────────────────────────────────────────────────
 
 function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
@@ -167,6 +205,8 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
   // someone who got a code verbally (not via the link) can type it in by hand.
   const [form, setForm] = useState({ name: '', email: '', username: '', password: '', confirmPassword: '', dateOfBirth: '', gender: '', referralCode: referralCodeFromLink })
   const [agreed, setAgreed] = useState(false)
+  const [productUpdatesOptIn, setProductUpdatesOptIn] = useState(false)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [showAgreement, setShowAgreement] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -223,6 +263,8 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
         gender: form.gender,
         username: form.username.trim(),
         referralCode: form.referralCode.trim() || undefined,
+        productUpdatesOptIn,
+        marketingOptIn,
       })
       setRegistered({ email: data.email, message: data.message })
     } catch (err) {
@@ -338,7 +380,18 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
           </div>
         </div>
 
-        <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ opacity: !agreed ? 0.55 : 1 }}>
+        <ConsentCheckbox
+          checked={productUpdatesOptIn}
+          onChange={setProductUpdatesOptIn}
+          label="Send me occasional emails about how to get the most out of the app and new features as they launch."
+        />
+        <ConsentCheckbox
+          checked={marketingOptIn}
+          onChange={setMarketingOptIn}
+          label="Send me marketing emails about Reward Ur Kids."
+        />
+
+        <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ opacity: !agreed ? 0.55 : 1, marginTop: 6 }}>
           {loading ? 'Creating account...' : 'Create Account'}
         </button>
       </form>
@@ -555,6 +608,8 @@ function GoogleSignInButton({ referralCode }) {
   const [dateOfBirth, setDateOfBirth] = useState('')
   const [gender, setGender] = useState('')
   const [agreed, setAgreed] = useState(false)
+  const [productUpdatesOptIn, setProductUpdatesOptIn] = useState(false)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [showAgreement, setShowAgreement] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -600,6 +655,8 @@ function GoogleSignInButton({ referralCode }) {
         dateOfBirth,
         gender,
         referralCode: referralCode || undefined,
+        productUpdatesOptIn,
+        marketingOptIn,
       })
       login(data.user, data.token)
     } catch (err) {
@@ -672,7 +729,18 @@ function GoogleSignInButton({ referralCode }) {
             </div>
           </div>
 
-          <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ marginTop: 10, opacity: !agreed ? 0.55 : 1 }}>
+          <ConsentCheckbox
+            checked={productUpdatesOptIn}
+            onChange={setProductUpdatesOptIn}
+            label="Send me occasional emails about how to get the most out of the app and new features as they launch."
+          />
+          <ConsentCheckbox
+            checked={marketingOptIn}
+            onChange={setMarketingOptIn}
+            label="Send me marketing emails about Reward Ur Kids."
+          />
+
+          <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ marginTop: 6, opacity: !agreed ? 0.55 : 1 }}>
             {loading ? 'Finishing up...' : 'Finish creating account'}
           </button>
         </form>
@@ -1058,6 +1126,72 @@ export function ActivatePage() {
   )
 }
 
+// ── Unsubscribe page (/unsubscribe?token=...&category=product_updates|marketing|all) ──
+// Linked from the footer of any future product-update/marketing email (see
+// email_utils.build_marketing_footer) -- works with no login, same one-click
+// pattern as ActivatePage above.
+
+export function UnsubscribePage() {
+  const navigate = useNavigate()
+  const [status, setStatus] = useState('loading') // loading | success | error
+  const [message, setMessage] = useState('')
+  const requested = useRef(false)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get('token')
+    const category = params.get('category') || 'all'
+    if (!token) {
+      setStatus('error')
+      setMessage('This unsubscribe link is missing its token.')
+      return
+    }
+    if (requested.current) return
+    requested.current = true
+    api.unsubscribeFromEmails(token, category)
+      .then(data => {
+        setStatus('success')
+        setMessage(data.message)
+      })
+      .catch(err => {
+        setStatus('error')
+        setMessage(err.message)
+      })
+  }, [])
+
+  return (
+    <div className="login-wrapper" style={{ flexDirection: 'column', gap: 0, padding: '24px 16px' }}>
+      <div className="login-shell">
+        <div className="login-card" style={{ textAlign: 'center' }}>
+          {status === 'loading' && (
+            <p style={{ fontSize: '0.95rem', color: '#64748b' }}>Updating your email preferences…</p>
+          )}
+          {status === 'success' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>✅</div>
+              <h1 className="login-title">Unsubscribed</h1>
+              <p className="login-subtitle">{message}</p>
+              <button className="login-btn" onClick={() => navigate('/')}>
+                Go to Reward Ur Kids <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+          {status === 'error' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>⚠️</div>
+              <h1 className="login-title">Couldn't Unsubscribe</h1>
+              <p className="login-subtitle">{message}</p>
+              <button className="login-btn" onClick={() => navigate('/')}>
+                Go to Reward Ur Kids <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Password reset page (/reset-password?token=...) ────────────────────────────
 
 export function ResetPasswordPage() {
@@ -1177,9 +1311,12 @@ export function CoGuardianInvitePage() {
   const [message, setMessage] = useState(token ? '' : 'This invite link is missing its token.')
   const [guardianName, setGuardianName] = useState('')
   const [kind, setKind] = useState('new') // 'new' | 'recovery'
+  const [inviteEmail, setInviteEmail] = useState('')
 
   const [name, setName] = useState('')
   const [avatar, setAvatar] = useState('🧑')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [pin, setPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
   const [error, setError] = useState('')
@@ -1191,6 +1328,7 @@ export function CoGuardianInvitePage() {
       .then(data => {
         setGuardianName(data.guardianName)
         setKind(data.kind)
+        setInviteEmail(data.email || '')
         setStatus('form')
       })
       .catch(err => {
@@ -1199,24 +1337,62 @@ export function CoGuardianInvitePage() {
       })
   }, [token])
 
+  // Shared by both credential methods below -- name and PIN are collected
+  // once and apply either way; only how the email+password credential itself
+  // gets created differs.
+  function validateCommonFields() {
+    if (!name.trim()) return 'Name is required.'
+    const pinCheck = checkPinComplexity(pin)
+    if (!pinCheck.ok) return pinCheck.message
+    if (pin !== confirmPin) return 'PINs do not match.'
+    return ''
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setError('')
     if (kind === 'new') {
-      if (!name.trim()) { setError('Name is required.'); return }
-      const pinCheck = checkPinComplexity(pin)
-      if (!pinCheck.ok) { setError(pinCheck.message); return }
-      if (pin !== confirmPin) { setError('PINs do not match.'); return }
+      const commonError = validateCommonFields()
+      if (commonError) { setError(commonError); return }
+      const pwCheck = checkPasswordComplexity(password)
+      if (!pwCheck.ok) { setError(pwCheck.message); return }
+      if (password !== confirmPassword) { setError('Passwords do not match.'); return }
     }
     setSubmitting(true)
     try {
+      let idToken
+      if (kind === 'new') {
+        // Real email sign-in from day one, same as a primary guardian's own
+        // registration -- the PIN below is still collected for quick
+        // profile-switching on a shared family device, but it's no longer
+        // the only way in.
+        const cred = await createUserWithEmailAndPassword(auth, inviteEmail, password)
+        idToken = await cred.user.getIdToken()
+      }
       const data = await api.acceptCoGuardianInvite(
-        kind === 'new' ? { token, name: name.trim(), pin, avatar } : { token }
+        kind === 'new' ? { token, name: name.trim(), pin, avatar, idToken } : { token }
       )
       login(data.user, data.token)
       navigate('/profiles')
     } catch (err) {
-      setError(err.message)
+      setError(err.code ? friendlyFirebaseError(err) : err.message)
+      setSubmitting(false)
+    }
+  }
+
+  async function handleGoogleJoin() {
+    setError('')
+    const commonError = validateCommonFields()
+    if (commonError) { setError(commonError); return }
+    setSubmitting(true)
+    try {
+      const cred = await signInWithPopup(auth, googleProvider)
+      const idToken = await cred.user.getIdToken()
+      const data = await api.acceptCoGuardianInvite({ token, name: name.trim(), pin, avatar, idToken })
+      login(data.user, data.token)
+      navigate('/profiles')
+    } catch (err) {
+      setError(err.code ? friendlyFirebaseError(err) : err.message)
       setSubmitting(false)
     }
   }
@@ -1256,6 +1432,12 @@ export function CoGuardianInvitePage() {
                 <label>Avatar <span style={{ fontWeight: 400, color: '#94a3b8' }}>— selected: {avatar}</span></label>
                 <EmojiPicker emojis={COGUARDIAN_INVITE_AVATARS} value={avatar} onChange={setAvatar} />
               </div>
+              {inviteEmail && (
+                <div className="form-group" style={{ marginBottom: 10 }}>
+                  <label>Email</label>
+                  <input value={inviteEmail} disabled style={{ opacity: 0.7 }} />
+                </div>
+              )}
               <div className="form-row" style={{ marginBottom: 6 }}>
                 <div className="form-group">
                   <label>6-digit PIN *</label>
@@ -1266,9 +1448,40 @@ export function CoGuardianInvitePage() {
                   <input inputMode="numeric" maxLength={6} value={confirmPin} onChange={e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Repeat PIN" />
                 </div>
               </div>
-              <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: 16 }}>{PIN_REQUIREMENTS_HINT}</div>
+              <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: 16 }}>
+                {PIN_REQUIREMENTS_HINT} Your PIN is just for quickly switching profiles on a shared family device — your password (or Google sign-in) is how you sign in on your own.
+              </div>
+
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: 10 }}>Sign in with a password</div>
+              <div className="form-row" style={{ marginBottom: 6 }}>
+                <div className="form-group">
+                  <label>Password *</label>
+                  <PasswordField value={password} onChange={e => setPassword(e.target.value)} placeholder="Choose a password" />
+                </div>
+                <div className="form-group">
+                  <label>Confirm Password *</label>
+                  <PasswordField value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Repeat password" />
+                </div>
+              </div>
+              <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: 16 }}>{PASSWORD_REQUIREMENTS_HINT}</div>
               <button type="submit" className="login-btn" disabled={submitting}>
                 {submitting ? 'Joining...' : 'Join Family'}
+              </button>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '18px 0' }}>
+                <div style={{ flex: 1, height: 1, background: '#e2e8f0' }} />
+                <span style={{ fontSize: '0.75rem', color: '#94a3b8', fontWeight: 600 }}>OR</span>
+                <div style={{ flex: 1, height: 1, background: '#e2e8f0' }} />
+              </div>
+              <button
+                type="button"
+                className="login-btn-outline"
+                onClick={handleGoogleJoin}
+                disabled={submitting}
+                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+              >
+                <span aria-hidden="true" style={{ fontWeight: 800 }}>G</span>
+                {submitting ? 'Connecting...' : `Continue with Google${inviteEmail ? ` (${inviteEmail})` : ''}`}
               </button>
             </form>
           )}
@@ -1788,7 +2001,7 @@ export default function Login() {
               {' · '}
               <button onClick={() => setShowLegal(true)}>Terms of Use</button>
               {' · '}
-              <button onClick={() => { window.location.href = 'mailto:rewardurkids@gmail.com' }}>Contact Us</button>
+              <button onClick={() => { window.location.href = 'mailto:info@rewardurkids.com' }}>Contact Us</button>
               {' · '}
               <button onClick={() => setShowHelp(true)}>Help</button>
               {' · '}

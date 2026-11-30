@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../api.js'
 import { checkPinComplexity, PIN_REQUIREMENTS_HINT } from '../utils/pinValidator.js'
+import { renderTicketMarkup } from '../utils/ticketMarkup.jsx'
 import AdminContentPanel from './AdminContentPanel.jsx'
 
 const STATUS_STYLE = {
@@ -1016,20 +1017,45 @@ function TicketsPanel() {
   )
 }
 
+// Small toolbar button that wraps the textarea's current selection in a
+// markup delimiter (see ticketMarkup.jsx) -- a no-op if nothing is selected,
+// rather than inserting empty "****" that'd just confuse the admin.
+function wrapSelection(textareaRef, text, setText, delimiter) {
+  const el = textareaRef.current
+  if (!el) return
+  const { selectionStart, selectionEnd } = el
+  if (selectionStart === selectionEnd) return
+  const selected = text.slice(selectionStart, selectionEnd)
+  const next = text.slice(0, selectionStart) + delimiter + selected + delimiter + text.slice(selectionEnd)
+  setText(next)
+  requestAnimationFrame(() => {
+    el.focus()
+    el.setSelectionRange(selectionStart + delimiter.length, selectionEnd + delimiter.length)
+  })
+}
+
+const toolbarBtnStyle = {
+  background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6,
+  padding: '4px 10px', fontSize: '0.78rem', fontWeight: 700, color: '#475569', cursor: 'pointer',
+}
+
 function AdminTicketCard({ ticket: t, busy, onToggleResolved, onReplied }) {
   const cat = TICKET_CATEGORY_STYLE[t.category] || DEFAULT_CATEGORY_STYLE
   const [replying, setReplying] = useState(false)
   const [replyText, setReplyText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const textareaRef = useRef(null)
 
   async function sendReply() {
     if (!replyText.trim()) return
     setSending(true); setError('')
     try {
-      await api.adminReplyTicket(t.id, replyText.trim())
+      const result = await api.adminReplyTicket(t.id, replyText.trim())
       setReplyText('')
       setReplying(false)
+      setConfirmation(result.emailedTo ? `✅ Reply sent — emailed to ${result.emailedTo}` : '✅ Reply sent (no email on file for this user)')
       onReplied()
     } catch (err) {
       setError(err.message)
@@ -1049,7 +1075,7 @@ function AdminTicketCard({ ticket: t, busy, onToggleResolved, onReplied }) {
           {busy ? '…' : t.status === 'open' ? '✓ Mark Resolved' : '↺ Reopen'}
         </button>
       </div>
-      <div style={{ fontSize: '0.85rem', color: '#475569', lineHeight: 1.5, marginBottom: 8, whiteSpace: 'pre-wrap' }}>{t.message}</div>
+      <div style={{ fontSize: '0.85rem', color: '#475569', lineHeight: 1.5, marginBottom: 8, whiteSpace: 'pre-wrap' }}>{renderTicketMarkup(t.message)}</div>
       <div style={{ fontSize: '0.76rem', color: '#94a3b8', display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: t.replies?.length ? 12 : 0 }}>
         <span>From: <strong>{t.userName}</strong> (@{t.username}, {t.userRole})</span>
         <span>{formatLastLogin(t.createdAt)}</span>
@@ -1071,22 +1097,35 @@ function AdminTicketCard({ ticket: t, busy, onToggleResolved, onReplied }) {
               <div style={{ fontSize: '0.72rem', fontWeight: 700, color: r.isAdmin ? '#0d9488' : '#475569', marginBottom: 2 }}>
                 {r.senderName} {r.isAdmin ? '(Support)' : ''} · {formatLastLogin(r.createdAt)}
               </div>
-              <div style={{ fontSize: '0.83rem', color: '#334155', whiteSpace: 'pre-wrap' }}>{r.message}</div>
+              <div style={{ fontSize: '0.83rem', color: '#334155', whiteSpace: 'pre-wrap' }}>{renderTicketMarkup(r.message)}</div>
             </div>
           ))}
         </div>
       )}
 
       {error && <div className="error-msg" style={{ marginBottom: 8 }}>{error}</div>}
+      {!replying && confirmation && (
+        <div style={{ fontSize: '0.8rem', color: '#166534', marginBottom: 8 }}>{confirmation}</div>
+      )}
 
       {replying ? (
         <div>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+            <button type="button" onClick={() => wrapSelection(textareaRef, replyText, setReplyText, '**')} style={toolbarBtnStyle} title="Bold selected text">
+              <strong>B</strong>
+            </button>
+            <button type="button" onClick={() => wrapSelection(textareaRef, replyText, setReplyText, '==')} style={toolbarBtnStyle} title="Highlight selected text">
+              🖍️ Highlight
+            </button>
+            <span style={{ fontSize: '0.72rem', color: '#94a3b8', alignSelf: 'center' }}>select text, then click a button</span>
+          </div>
           <textarea
+            ref={textareaRef}
             value={replyText}
             onChange={e => setReplyText(e.target.value)}
             placeholder="Write a reply — the user will be emailed and can see it here."
-            rows={3}
-            style={{ width: '100%', resize: 'vertical', marginBottom: 8, padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem', fontFamily: 'inherit' }}
+            rows={8}
+            style={{ width: '100%', minHeight: 160, resize: 'vertical', marginBottom: 8, padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', lineHeight: 1.6, fontFamily: 'inherit', boxSizing: 'border-box' }}
           />
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={sendReply} disabled={sending || !replyText.trim()} className="btn btn-primary" style={{ padding: '6px 16px', fontSize: '0.82rem' }}>
@@ -1098,7 +1137,7 @@ function AdminTicketCard({ ticket: t, busy, onToggleResolved, onReplied }) {
           </div>
         </div>
       ) : (
-        <button onClick={() => setReplying(true)} style={editBtnStyle}>
+        <button onClick={() => { setReplying(true); setConfirmation('') }} style={editBtnStyle}>
           ↩ Reply
         </button>
       )}
@@ -1110,6 +1149,271 @@ const PAYOUT_STATUS_STYLE = {
   pending:   { bg: '#fffbeb', color: '#b45309' },
   fulfilled: { bg: '#f0fdf4', color: '#15803d' },
   rejected:  { bg: '#fef2f2', color: '#b91c1c' },
+}
+
+// Primary guardians only -- the only accounts ever asked the two email-consent
+// questions at registration (see register_finalize/google_complete); kids,
+// co-guardians, and admins never appear here since they're never emailed
+// product-update/marketing content directly.
+function EmailConsentPanel() {
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all') // 'all' | 'product_updates' | 'marketing' | 'none'
+
+  const [composing, setComposing] = useState(false)
+  const [category, setCategory] = useState('product_updates')
+  const [subject, setSubject] = useState('')
+  const [message, setMessage] = useState('')
+  const [excludedIds, setExcludedIds] = useState(new Set()) // recipients unchecked out of this one send
+  const [confirming, setConfirming] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
+  const [sendResult, setSendResult] = useState('')
+  const composeTextareaRef = useRef(null)
+
+  function toggleRecipient(id) {
+    setExcludedIds(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+    setConfirming(false)
+  }
+
+  useEffect(() => {
+    api.adminEmailConsent()
+      .then(setRows)
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const filtered = rows.filter(r => {
+    if (filter === 'product_updates' && !r.productUpdatesOptIn) return false
+    if (filter === 'marketing' && !r.marketingOptIn) return false
+    if (filter === 'none' && (r.productUpdatesOptIn || r.marketingOptIn)) return false
+    if (!search.trim()) return true
+    const q = search.trim().toLowerCase()
+    return r.name?.toLowerCase().includes(q) || r.email?.toLowerCase().includes(q) || r.username?.toLowerCase().includes(q)
+  })
+
+  const productUpdatesCount = rows.filter(r => r.productUpdatesOptIn).length
+  const marketingCount = rows.filter(r => r.marketingOptIn).length
+  const eligibleRecipients = rows.filter(r => category === 'product_updates' ? r.productUpdatesOptIn : r.marketingOptIn)
+  const selectedRecipients = eligibleRecipients.filter(r => !excludedIds.has(r.id))
+  const recipientCount = selectedRecipients.length
+
+  async function handleSend() {
+    if (!confirming) { setConfirming(true); return }
+    setSending(true)
+    setSendError('')
+    try {
+      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id))
+      setSendResult(result.message)
+      setSubject('')
+      setMessage('')
+      setExcludedIds(new Set())
+      setConfirming(false)
+      setComposing(false)
+    } catch (err) {
+      setSendError(err.message)
+      setConfirming(false)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
+        <StatCard icon="👤" label="Total Guardians" value={rows.length} color="#0369a1" />
+        <StatCard icon="📰" label="Opted In · Product Updates" value={productUpdatesCount} color="#0d9488" />
+        <StatCard icon="📣" label="Opted In · Marketing" value={marketingCount} color="#7c3aed" />
+      </div>
+
+      {sendResult && !composing && (
+        <div style={{ background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>
+          ✅ {sendResult}
+        </div>
+      )}
+
+      {!composing ? (
+        <button
+          onClick={() => { setComposing(true); setSendResult(''); setSendError('') }}
+          className="btn btn-primary"
+          style={{ marginBottom: 20, padding: '9px 18px', fontSize: '0.85rem' }}
+        >
+          ✉️ Compose Email
+        </button>
+      ) : (
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 18px', marginBottom: 20 }}>
+          <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 12, fontSize: '0.95rem' }}>Compose Email</div>
+
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {[
+              { id: 'product_updates', label: `📰 Product Updates (${productUpdatesCount})` },
+              { id: 'marketing', label: `📣 Marketing (${marketingCount})` },
+            ].map(c => (
+              <button
+                key={c.id}
+                onClick={() => { setCategory(c.id); setExcludedIds(new Set()); setConfirming(false) }}
+                style={{
+                  padding: '7px 14px', borderRadius: 8, border: `1px solid ${category === c.id ? '#0d9488' : '#e2e8f0'}`,
+                  background: category === c.id ? '#f0fdfa' : '#fff', color: category === c.id ? '#0d9488' : '#64748b',
+                  fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer',
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            value={subject}
+            onChange={e => { setSubject(e.target.value); setConfirming(false) }}
+            placeholder="Subject"
+            style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 10, boxSizing: 'border-box' }}
+          />
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Recipients ({recipientCount} of {eligibleRecipients.length} selected)
+          </div>
+          <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 12 }}>
+            {eligibleRecipients.length === 0 ? (
+              <div style={{ padding: '10px 14px', fontSize: '0.8rem', color: '#94a3b8' }}>No one is currently opted into this category.</div>
+            ) : (
+              eligibleRecipients.map(r => {
+                const checked = !excludedIds.has(r.id)
+                return (
+                  <label
+                    key={r.id}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px',
+                      borderBottom: '1px solid #f1f5f9', cursor: 'pointer', fontSize: '0.82rem',
+                      background: checked ? '#fff' : '#fafafa', opacity: checked ? 1 : 0.55,
+                    }}
+                  >
+                    <input type="checkbox" checked={checked} onChange={() => toggleRecipient(r.id)} />
+                    <span style={{ color: '#1e293b', fontWeight: 600 }}>{r.name}</span>
+                    <span style={{ color: '#94a3b8' }}>{r.email}</span>
+                  </label>
+                )
+              })
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+            <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '**')} style={toolbarBtnStyle} title="Bold selected text">
+              <strong>B</strong>
+            </button>
+            <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '==')} style={toolbarBtnStyle} title="Highlight selected text">
+              🖍️ Highlight
+            </button>
+            <span style={{ fontSize: '0.72rem', color: '#94a3b8', alignSelf: 'center' }}>select text, then click a button</span>
+          </div>
+          <textarea
+            ref={composeTextareaRef}
+            value={message}
+            onChange={e => { setMessage(e.target.value); setConfirming(false) }}
+            placeholder="Write your update — every recipient gets your mailing address and their own unsubscribe link appended automatically."
+            rows={8}
+            style={{ width: '100%', minHeight: 160, resize: 'vertical', marginBottom: 10, padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', lineHeight: 1.6, fontFamily: 'inherit', boxSizing: 'border-box' }}
+          />
+
+          {sendError && <div className="error-msg" style={{ marginBottom: 10 }}>{sendError}</div>}
+
+          {confirming && (
+            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '10px 14px', marginBottom: 10, fontSize: '0.83rem' }}>
+              This will email <strong>{recipientCount}</strong> guardian{recipientCount === 1 ? '' : 's'} currently opted into {category === 'product_updates' ? 'product updates' : 'marketing'}. This can't be undone once sent.
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={handleSend}
+              disabled={sending || !subject.trim() || !message.trim() || recipientCount === 0}
+              className="btn btn-primary"
+              style={{ padding: '7px 18px', fontSize: '0.85rem' }}
+            >
+              {sending ? 'Sending…' : confirming ? `Confirm & Send to ${recipientCount}` : 'Review & Send'}
+            </button>
+            <button
+              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()) }}
+              className="btn"
+              style={{ padding: '7px 18px', fontSize: '0.85rem', background: '#f1f5f9', color: '#475569' }}
+            >
+              Cancel
+            </button>
+          </div>
+          {recipientCount === 0 && (
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 8 }}>No one is currently opted into this category.</div>
+          )}
+        </div>
+      )}
+
+      <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <input
+          value={search} onChange={e => setSearch(e.target.value)}
+          placeholder="Search by name, username or email…"
+          style={{ flex: '2 1 260px', padding: '10px 14px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: '0.88rem', outline: 'none', background: '#fff', boxSizing: 'border-box' }}
+        />
+        <div style={{ display: 'flex', gap: 8 }}>
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'product_updates', label: 'Product Updates' },
+            { id: 'marketing', label: 'Marketing' },
+            { id: 'none', label: 'Opted Out of Both' },
+          ].map(f => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              style={{
+                padding: '7px 14px', borderRadius: 8, border: `1px solid ${filter === f.id ? '#0d9488' : '#e2e8f0'}`,
+                background: filter === f.id ? '#f0fdfa' : '#fff', color: filter === f.id ? '#0d9488' : '#64748b',
+                fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap',
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <div style={{ background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>{error}</div>}
+      {loading && <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>Loading…</div>}
+      {!loading && filtered.length === 0 && (
+        <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>No guardians match.</div>
+      )}
+
+      {!loading && filtered.length > 0 && (
+        <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', textAlign: 'left' }}>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Name</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Type</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Email</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Product Updates</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Marketing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(r => (
+                <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px 14px' }}>{r.name}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.type}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email || '—'}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.productUpdatesOptIn ? '✅' : '—'}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.marketingOptIn ? '✅' : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function ReferralPayoutsPanel() {
@@ -1437,7 +1741,7 @@ export default function AdminDashboard() {
   const { user, logout } = useAuth()
   const isContentOnly = user?.adminScope === 'content'
   const [searchParams, setSearchParams] = useSearchParams()
-  const view = searchParams.get('view') || (isContentOnly ? 'content' : 'families')  // 'families' | 'tickets' | 'referrals' | 'content' | 'admins'
+  const view = searchParams.get('view') || (isContentOnly ? 'content' : 'families')  // 'families' | 'tickets' | 'referrals' | 'email-consent' | 'content' | 'admins'
   const setView = useCallback(next => {
     setSearchParams(next === 'families' ? {} : { view: next })
   }, [setSearchParams])
@@ -1761,6 +2065,7 @@ export default function AdminDashboard() {
             { id: 'families', label: '🏠 Families' },
             { id: 'tickets',  label: '🎫 Support Tickets' },
             { id: 'referrals', label: '🎁 Referral Payouts' },
+            { id: 'email-consent', label: '📧 Email Consent' },
             { id: 'content',  label: '📚 Content' },
             { id: 'admins',   label: '🛡️ Admins' },
           ]).map(tab => (
@@ -1781,6 +2086,8 @@ export default function AdminDashboard() {
         {view === 'tickets' && !isContentOnly && <TicketsPanel />}
 
         {view === 'referrals' && !isContentOnly && <ReferralPayoutsPanel />}
+
+        {view === 'email-consent' && !isContentOnly && <EmailConsentPanel />}
 
         {view === 'content' && <AdminContentPanel />}
 

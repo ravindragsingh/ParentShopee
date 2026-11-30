@@ -17,7 +17,7 @@ from email_utils import send_email
 from moral_stories_seed import seed_moral_stories
 from seed import backfill_sample_ids, ensure_demo_accounts, migrate_legacy_learning_content, reconcile_custom_item_counts, seed_db
 from models import DBUser
-from routers import admin, admin_content, auth, chores, contact, daily_chores, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
+from routers import admin, admin_content, auth, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
 
 app = FastAPI(title="Reward Ur Kids API")
 
@@ -87,6 +87,7 @@ app.include_router(moral_stories.router)
 app.include_router(quests.router)
 app.include_router(reading_log.router)
 app.include_router(referrals.router)
+app.include_router(email_preferences.router)
 
 # ── Startup ────────────────────────────────────────────────────────────────────
 
@@ -177,6 +178,9 @@ def startup():
             ("quest_logs", "activity_index", "INTEGER"),
             ("referral_payouts", "currency", "VARCHAR"),
             ("referral_payouts", "payout_amount", "FLOAT"),
+            ("users", "product_updates_opt_in", "VARCHAR"),
+            ("users", "marketing_opt_in", "VARCHAR"),
+            ("users", "unsubscribe_token", "VARCHAR"),
         ]:
             try:
                 if "sqlite" in str(engine.url):

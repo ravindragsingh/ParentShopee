@@ -34,6 +34,17 @@ router = APIRouter()
 _FAKE_EMAIL_NAMESPACE = uuid5(NAMESPACE_URL, "https://rewardurkids.com/unknown-login-identifier")
 
 
+def _google_sub_from_token(decoded):
+    # The real Google account id (not Firebase's own uid) -- kept in the same
+    # `google_id` column the native app's pre-Firebase Google sign-in
+    # (/api/auth/google, /api/auth/google/complete) already writes, so a
+    # Firebase-verified Google sign-in can recognize an account created there.
+    firebase_claims = decoded.get("firebase", {})
+    if firebase_claims.get("sign_in_provider") != "google.com":
+        return None
+    return (firebase_claims.get("identities", {}).get("google.com") or [None])[0]
+
+
 @router.post("/api/auth/login")
 def login(body: LoginBody, request: StarletteRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     # body.username doubles as "username or email" — kids only ever have a
@@ -158,14 +169,16 @@ def resolve_login_identifier(body: ResolveLoginIdentifierBody, db: Session = Dep
     string -- a deterministic fake one for an unknown/ineligible identifier --
     so this response alone never reveals whether the identifier exists; the
     subsequent Firebase sign-in simply fails the same way for both. Guardians
-    and admins both sign in this way (both have a real email + Firebase
-    credential); kids/co-guardians never do (PIN-gated under the family
-    session instead -- see routers/family.py)."""
+    and admins sign in this way -- so does a co-guardian, once they've set up
+    their own email sign-in (see /api/family/co-guardian/set-password); one
+    still on the old PIN-only scheme has no firebase_uid yet and stays
+    PIN-gated under the family session instead (see routers/family.py), same
+    as a kid always is."""
     identifier = body.identifier.strip().lower()
     user = db.query(DBUser).filter(
         or_(func.lower(DBUser.username) == identifier, func.lower(DBUser.email) == identifier),
     ).first()
-    if user and user.email and user.role in ("guardian", "admin") and not user.co_guardian_of:
+    if user and user.email and user.role in ("guardian", "admin") and user.firebase_uid:
         return ok({"email": user.email})
     fake = uuid5(_FAKE_EMAIL_NAMESPACE, identifier)
     return ok({"email": f"{fake}@invalid.rewardurkids.local"})
@@ -182,6 +195,21 @@ def firebase_session(body: FirebaseSessionBody, request: StarletteRequest, backg
     uid = decoded["uid"]
     user = db.query(DBUser).filter(DBUser.firebase_uid == uid).first()
     if not user:
+        # A Google sign-in that doesn't match any firebase_uid might still be
+        # an existing account -- one created by the native app's Google sign-in
+        # (/api/auth/google/complete), which only ever sets google_id, never
+        # firebase_uid, since it verifies against Google directly and never
+        # touches Firebase. Link the two identities instead of treating this as
+        # a brand new signup, so the same Google account works on web after
+        # registering on the app (and vice versa, already handled by
+        # register_finalize storing both ids up front).
+        google_sub = _google_sub_from_token(decoded)
+        if google_sub:
+            user = db.query(DBUser).filter(DBUser.google_id == google_sub).first()
+            if user:
+                user.firebase_uid = uid
+                db.commit()
+    if not user:
         # Reachable two ways: a genuinely unknown Firebase credential (shouldn't
         # happen via the password path -- resolve-login-identifier only hands out
         # a real email for an account that already has a firebase_uid), or a
@@ -190,7 +218,7 @@ def firebase_session(body: FirebaseSessionBody, request: StarletteRequest, backg
         # frontend tell these apart and route Google's case into the same
         # "finish creating your account" flow password registration uses.
         fail("Invalid credentials", 401, code="no_account")
-    if user.role == "kid" or user.co_guardian_of:
+    if user.role == "kid":
         fail(
             "This account is part of a family — sign in with your family's main account and select your profile.",
             403,
@@ -257,18 +285,30 @@ def register_finalize(body: RegisterFinalizeBody, request: StarletteRequest, bac
     decoded = verify_firebase_token(body.idToken)
     uid = decoded["uid"]
     email = (decoded.get("email") or "").lower().strip()
-    is_google = decoded.get("firebase", {}).get("sign_in_provider") == "google.com"
-    # The real Google account id (not Firebase's own uid) -- kept in the same
-    # `google_id` column pre-migration code already reads (admin panel's
-    # "Google sign-in" badge, safe_user's isGoogleAccount flag).
-    google_sub = (decoded.get("firebase", {}).get("identities", {}).get("google.com") or [None])[0] if is_google else None
+    google_sub = _google_sub_from_token(decoded)
+    is_google = google_sub is not None
 
     try:
         if not email:
             fail("This sign-in method didn't provide an email address.")
         if db.query(DBUser).filter(DBUser.firebase_uid == uid).first():
             fail("This account is already registered. Please sign in instead.", 409)
-        if db.query(DBUser).filter(DBUser.email == email).first():
+        existing_by_email = db.query(DBUser).filter(DBUser.email == email).first()
+        if existing_by_email:
+            # A Google sign-in's email may collide with an account the native
+            # app created via its own, separate Google sign-in path (only ever
+            # sets google_id, never firebase_uid -- see firebase_session). If
+            # the Google account itself matches, this is the same person on a
+            # new platform, not a real duplicate signup: link the identities
+            # and log them into their existing account instead of refusing.
+            if is_google and existing_by_email.google_id == google_sub and not existing_by_email.firebase_uid:
+                if existing_by_email.is_suspended == "1":
+                    fail("This account has been suspended. Contact support for help.", 403, code="account_suspended")
+                existing_by_email.firebase_uid = uid
+                db.commit()
+                db.refresh(existing_by_email)
+                token = create_session(db, existing_by_email.id)
+                return ok({"token": token, "user": safe_user(existing_by_email)}, 201)
             fail("An account with this email already exists. Please sign in instead.", 409)
         try:
             age = calculate_age(body.dateOfBirth)
@@ -337,6 +377,9 @@ def register_finalize(body: RegisterFinalizeBody, request: StarletteRequest, bac
         created_at=now(),
         timezone=get_client_timezone(request),
         referred_by=referrer.id if referrer else None,
+        product_updates_opt_in="1" if body.productUpdatesOptIn else "0",
+        marketing_opt_in="1" if body.marketingOptIn else "0",
+        unsubscribe_token=str(uuid4()),
     )
     db.add(user)
     db.commit()
@@ -380,11 +423,17 @@ def google_login(body: GoogleAuthBody, request: StarletteRequest, background_tas
             )
         return ok({"needsProfile": True, "email": email, "name": claims.get("name") or ""})
 
-    if user.role == "kid" or user.co_guardian_of:
+    if user.role == "kid":
         fail(
             "This account is part of a family — sign in with your family's main account and select your profile.",
             403, code="use_family_login",
         )
+    # Unlike a kid, a co-guardian found here already proved they have their
+    # own independent Google sign-in (that's the only way google_id gets set
+    # for one -- see accept_coguardian_invite's Google option), so they're
+    # let straight in, same as firebase_session does for one who set up
+    # password sign-in instead. One still on the old PIN-only scheme never
+    # has a google_id and can't reach this far.
     if user.is_suspended == "1":
         fail("This account has been suspended. Contact support for help.", 403, code="account_suspended")
 
@@ -447,6 +496,9 @@ def google_complete(body: GoogleCompleteBody, request: StarletteRequest, backgro
         created_at=now(),
         last_login_platform=get_client_platform(request),
         timezone=get_client_timezone(request),
+        product_updates_opt_in="1" if body.productUpdatesOptIn else "0",
+        marketing_opt_in="1" if body.marketingOptIn else "0",
+        unsubscribe_token=str(uuid4()),
     )
     db.add(user)
     db.commit()
@@ -542,11 +594,13 @@ def forgot_username(body: ForgotUsernameBody, db: Session = Depends(get_db)):
 
 @router.put("/api/auth/pin")
 def change_own_pin(body: UpdatePinBody, db: Session = Depends(get_db), user: DBUser = Depends(require_auth)):
-    # Only the primary guardian self-services their own entry PIN here — kids' and
-    # the co-guardian's PINs are set by the primary guardian (kids.py / family.py),
-    # same as before.
-    if user.role != "guardian" or user.co_guardian_of:
-        fail("Only the primary guardian can change their own PIN this way", 403)
+    # Any guardian -- primary or co-guardian, migrated or still PIN-only --
+    # can change their own PIN here: holding a valid session as that exact
+    # identity is proof enough, the same bar every other self-service
+    # endpoint uses. Kids don't get self-service; a guardian manages a kid's
+    # PIN for them (family.py), same as it always has.
+    if user.role != "guardian":
+        fail("Only a guardian can change their own PIN this way", 403)
     check_pin_complexity(body.pin)
     user.pin = body.pin
     user.pin_auto_generated = "0"

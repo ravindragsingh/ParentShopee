@@ -89,6 +89,8 @@ export const api = {
     request('POST', '/api/auth/register/finalize', body),
   activateAccount: (token) =>
     request('POST', '/api/auth/activate', { token }),
+  unsubscribeFromEmails: (token, category) =>
+    request('GET', `/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`),
   resendActivation: (username) =>
     request('POST', '/api/auth/resend-activation', { username }),
   forgotPassword: (username, email) =>
@@ -208,6 +210,7 @@ export const api = {
   previewCoGuardianInvite:  (token)      => request('GET',    `/api/family/co-guardian/invite/preview?token=${encodeURIComponent(token)}`),
   acceptCoGuardianInvite:   (body)       => request('POST',   '/api/family/co-guardian/invite/accept', body),
   resendCoGuardianAccess:   (email)      => request('POST',   '/api/family/co-guardian/resend-access', { email }),
+  setCoGuardianPassword:    (idToken)    => request('POST',   '/api/family/co-guardian/set-password', { idToken }),
 
   // Netflix-style profile picker — both calls use the "device" token
   // (the family's real login), not whichever profile is currently active.
@@ -237,6 +240,8 @@ export const api = {
 
   // Admin
   adminFamilies:           ()              => request('GET', '/api/admin/families'),
+  adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
+  adminSendBulkEmail:      (category, subject, message, recipientIds) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds }),
   adminFamilyChores:       (familyId)      => request('GET', `/api/admin/family/${familyId}/chores`),
   adminFamilyTransactions: (familyId)      => request('GET', `/api/admin/family/${familyId}/transactions`),
   adminFamilyShop:         (familyId)      => request('GET', `/api/admin/family/${familyId}/shop`),

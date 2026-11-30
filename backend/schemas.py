@@ -22,6 +22,8 @@ class GoogleCompleteBody(BaseModel):
     credential: str
     dateOfBirth: str
     gender: str
+    productUpdatesOptIn: bool = False   # separate from, never bundled with, User Agreement acceptance
+    marketingOptIn: bool = False
 
 class ResolveLoginIdentifierBody(BaseModel):
     identifier: str   # username or email
@@ -43,6 +45,8 @@ class RegisterFinalizeBody(BaseModel):
     gender: str
     username: Optional[str] = None   # omitted for Google sign-ups (auto-generated from email)
     referralCode: Optional[str] = None   # the referring guardian's shareable code, if any
+    productUpdatesOptIn: bool = False   # separate from, never bundled with, User Agreement acceptance
+    marketingOptIn: bool = False
 
 class ActivateBody(BaseModel):
     token: str
@@ -85,10 +89,18 @@ class CoGuardianInviteBody(BaseModel):
 class CoGuardianInviteAcceptBody(BaseModel):
     token: str
     # Unused for a "resend device access" link -- that one re-logs in an
-    # existing profile unchanged, no new name/PIN needed.
+    # existing profile unchanged, no new name/PIN/password needed.
     name: Optional[str] = None
     pin: Optional[str] = None
     avatar: Optional[str] = "🧑"
+    # Required for a fresh ("new") invite -- the Firebase ID token for the
+    # email+password credential the frontend just created against the
+    # invite's own email, so a co-guardian registers with real email sign-in
+    # from day one instead of starting PIN-only.
+    idToken: Optional[str] = None
+
+class CoGuardianSetPasswordBody(BaseModel):
+    idToken: str
 
 class ResendCoGuardianAccessBody(BaseModel):
     email: Optional[str] = None
@@ -133,6 +145,13 @@ class ReferralPayoutActionBody(BaseModel):
 class AdminMessageUserBody(BaseModel):
     subject: str
     message: str
+
+class AdminBulkEmailBody(BaseModel):
+    category: str   # "product_updates" | "marketing" -- must match an opt-in column
+    subject: str
+    message: str
+    recipientIds: Optional[List[str]] = None   # narrows the send to this subset of
+    # whoever's actually opted into `category` -- never expands it, see admin_send_bulk_email
 
 class MessageBody(BaseModel):
     receiver_id: str

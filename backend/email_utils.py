@@ -1,13 +1,59 @@
+import re
 import smtplib
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 
 from config import (
-    ACTIVATION_TOKEN_TTL_HOURS, COGUARDIAN_INVITE_TTL_HOURS, CONTACT_EMAIL, EMAIL_FROM, FRONTEND_URL,
-    SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER,
+    ACTIVATION_TOKEN_TTL_HOURS, COGUARDIAN_INVITE_TTL_HOURS, COMPANY_MAILING_ADDRESS, CONTACT_EMAIL, EMAIL_FROM,
+    FRONTEND_URL, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER,
 )
 from models import DBSupportTicket, DBUser
+
+# Lightweight markup a support admin can type in a ticket reply -- **bold**
+# and ==highlight== (see the reply box's toolbar in AdminDashboard.jsx,
+# which wraps the selected text in these same delimiters). Escaped first so
+# nothing in the admin's own text can inject HTML, then only these two
+# patterns are turned into real tags.
+def _render_ticket_markup_html(text: str) -> str:
+    out = escape(text)
+    out = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', out)
+    out = re.sub(r'==(.+?)==', r'<mark style="background:#fef08a;padding:0 2px;border-radius:2px;">\1</mark>', out)
+    return out.replace('\n', '<br>')
+
+
+def _strip_ticket_markup(text: str) -> str:
+    """Plain-text fallback for the same markup -- a plain-text email can't
+    show a highlight, so this just keeps the bold text as-is and brackets a
+    highlighted span instead of dropping the emphasis entirely."""
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
+    text = re.sub(r'==(.+?)==', r'[\1]', text)
+    return text
+
+
+def build_marketing_footer(user: DBUser, category: str) -> tuple[str, str]:
+    """Shared footer for any future product-update or marketing email --
+    not used by the transactional emails elsewhere in this file (activation,
+    password reset, support tickets, etc.), which don't need it. `category`
+    must be "product_updates" or "marketing" and must match whichever opt-in
+    column was checked before deciding to send this email at all, so the
+    unsubscribe link only ever revokes the specific consent this email relied
+    on. Returns (plain_text_footer, html_footer); a sender should refuse to
+    go out if COMPANY_MAILING_ADDRESS is blank, since that's a CAN-SPAM
+    requirement, not optional."""
+    unsubscribe_url = f"{FRONTEND_URL}/unsubscribe?token={user.unsubscribe_token}&category={category}"
+    plain = (
+        f"\n--\n{COMPANY_MAILING_ADDRESS}\n"
+        f"Don't want these emails? Unsubscribe: {unsubscribe_url}\n"
+    )
+    html = (
+        f"<p style=\"color:#94a3b8;font-size:0.78rem;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px;\">"
+        f"{escape(COMPANY_MAILING_ADDRESS)}<br>"
+        f"Don't want these emails? <a href=\"{unsubscribe_url}\">Unsubscribe</a>"
+        f"</p>"
+    )
+    return plain, html
 
 
 def send_email(to_addr: str, subject: str, body_text: str) -> bool:
@@ -100,6 +146,131 @@ def send_new_ticket_notification(ticket: DBSupportTicket, user: DBUser, screensh
         return True
     except Exception as exc:
         print(f"[email] ticket notification send failed: {exc}")
+        return False
+
+
+def send_ticket_reply_email(ticket: DBSupportTicket, reply_message: str, to_addr: str) -> bool:
+    """Sent whenever support replies to a ticket. The only HTML email in the
+    app (every other one here is plain text) -- the admin reply box supports
+    **bold**/==highlight== formatting, which a plain-text email can't
+    represent at all, so this sends both an HTML part (with real formatting)
+    and a plain-text fallback part for clients that don't render HTML."""
+    subject = f"[Reward Ur Kids] Re: {ticket.subject}"
+    plain_body = (
+        f"Hi {ticket.user_name},\n\n"
+        f"Support replied to your ticket \"{ticket.subject}\":\n\n"
+        f"{_strip_ticket_markup(reply_message)}\n\n"
+        f"Sign in and visit Contact Support to view the full conversation or reply.\n"
+    )
+    html_body = (
+        f"<p>Hi {escape(ticket.user_name)},</p>"
+        f"<p>Support replied to your ticket “{escape(ticket.subject)}”:</p>"
+        f"<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;margin:12px 0;white-space:pre-wrap;\">"
+        f"{_render_ticket_markup_html(reply_message)}"
+        f"</div>"
+        f"<p>Sign in and visit Contact Support to view the full conversation or reply.</p>"
+    )
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print(f"[email — not configured] To: {to_addr}\nSubject: {subject}\n{plain_body}")
+        return True
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = EMAIL_FROM
+        msg["To"] = to_addr
+        msg["Subject"] = subject
+        msg.attach(MIMEText(plain_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.starttls()
+            srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[email] ticket reply send failed: {exc}")
+        return False
+
+
+def send_admin_message_email(target_name: str, subject: str, message: str, to_addr: str) -> bool:
+    """Sent for any admin-initiated message delivered via
+    helpers.notify_user_via_ticket -- a direct one-off message from the
+    Families panel, a referral payout confirmation, etc. Same HTML (with
+    **bold**/==highlight== support) + plain-text-fallback shape as
+    send_ticket_reply_email, just framed as a new message rather than a
+    reply to something the user submitted. Note this puts the actual message
+    content in the email -- including anything sensitive within it, like a
+    gift card code in a referral payout notification -- a deliberate choice
+    to make admin messages actually useful by email, not a side effect."""
+    full_subject = f"[Reward Ur Kids] {subject}"
+    plain_body = (
+        f"Hi {target_name},\n\n"
+        f"You have a new message from the Reward Ur Kids team:\n\n"
+        f"{_strip_ticket_markup(message)}\n\n"
+        f"Sign in and visit My Tickets (Contact Support) to view or reply.\n"
+    )
+    html_body = (
+        f"<p>Hi {escape(target_name)},</p>"
+        f"<p>You have a new message from the Reward Ur Kids team:</p>"
+        f"<div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;margin:12px 0;white-space:pre-wrap;\">"
+        f"{_render_ticket_markup_html(message)}"
+        f"</div>"
+        f"<p>Sign in and visit My Tickets (Contact Support) to view or reply.</p>"
+    )
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print(f"[email — not configured] To: {to_addr}\nSubject: {full_subject}\n{plain_body}")
+        return True
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = EMAIL_FROM
+        msg["To"] = to_addr
+        msg["Subject"] = full_subject
+        msg.attach(MIMEText(plain_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.starttls()
+            srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[email] admin message send failed: {exc}")
+        return False
+
+
+def send_marketing_email(user: DBUser, subject: str, message: str, category: str) -> bool:
+    """A product-update or marketing email, sent only to a guardian who's
+    opted into `category` -- the caller (routers/admin.admin_send_bulk_email)
+    is responsible for filtering the recipient list by that opt-in column
+    before calling this one-at-a-time. Unlike every other email in this
+    file, this always appends build_marketing_footer's unsubscribe link +
+    mailing address, since it's the one type those exist for."""
+    plain_footer, html_footer = build_marketing_footer(user, category)
+    full_subject = f"[Reward Ur Kids] {subject}"
+    plain_body = (
+        f"Hi {user.name},\n\n"
+        f"{_strip_ticket_markup(message)}\n"
+        f"{plain_footer}"
+    )
+    html_body = (
+        f"<p>Hi {escape(user.name)},</p>"
+        f"<div style=\"white-space:pre-wrap;\">{_render_ticket_markup_html(message)}</div>"
+        f"{html_footer}"
+    )
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print(f"[email — not configured] To: {user.email}\nSubject: {full_subject}\n{plain_body}")
+        return True
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = EMAIL_FROM
+        msg["To"] = user.email
+        msg["Subject"] = full_subject
+        msg.attach(MIMEText(plain_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.starttls()
+            srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[email] marketing email send failed ({user.email}): {exc}")
         return False
 
 
