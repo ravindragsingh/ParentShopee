@@ -100,7 +100,6 @@ export default function MoralStoriesTab({ onBalanceChange, onDetailChange }) {
     return (
       <StoryReader
         module={playingModule}
-        subtitle={`${playingModule.topicTitle} · ${storyName(playingModule.title)}`}
         onExit={() => setPlayingModule(null)}
         onCompleted={handleCompleted}
       />

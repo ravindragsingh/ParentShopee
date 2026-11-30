@@ -232,7 +232,6 @@ export default function GuardianMoralStoriesTab({ onDetailChange } = {}) {
     return (
       <StoryReader
         module={previewModule}
-        subtitle={`${previewModule.topicTitle} · ${previewModule.title}`}
         onExit={() => setPreviewModule(null)}
         previewMode
       />

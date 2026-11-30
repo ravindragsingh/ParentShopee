@@ -1,5 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
+import { topicMeta } from './topicMeta.js'
+
+// Stored title is "Story Name · Ages X–Y" -- see MoralStoriesTab.jsx's own
+// copy of this same helper for why the age band exists and why a kid never
+// sees it.
+function storyName(title) {
+  const idx = title.indexOf('·')
+  return idx === -1 ? title : title.slice(0, idx).trim()
+}
+
+// ~150 words/minute is a common read-aloud-to-a-child pace; rounded up so a
+// very short story never claims "0 min".
+function estimateReadMinutes(slides) {
+  const words = slides.reduce((sum, s) => sum + s.text.split(/\s+/).filter(Boolean).length, 0)
+  return Math.max(1, Math.round(words / 150))
+}
+
+const FONT_SCALES = [1, 1.15, 1.3]
 
 // The Web Speech API hands back whatever voice the device defaults to if you
 // don't pick one -- on most platforms that default is the oldest, most
@@ -61,7 +79,7 @@ function pickBestVoice(list) {
 // same quiz/result shape every other Learn & Grow section uses, so a
 // guardian previewing it or a kid finishing it sees familiar scoring and
 // celebration either way.
-export default function StoryReader({ module, onExit, onCompleted, previewMode = false, subtitle }) {
+export default function StoryReader({ module, onExit, onCompleted, previewMode = false }) {
   const [content, setContent] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [phase, setPhase] = useState('story') // 'story' | 'quiz' | 'result'
@@ -73,6 +91,8 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const [fontScaleIndex, setFontScaleIndex] = useState(0)
+  const [bedtimeMode, setBedtimeMode] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -96,7 +116,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     if (!bestVoiceRef.current) bestVoiceRef.current = pickBestVoice(await voices())
     window.speechSynthesis.cancel()
     content.slides.forEach((slide, i) => {
-      const utterance = new SpeechSynthesisUtterance(`${slide.title}. ${slide.text}`)
+      const utterance = new SpeechSynthesisUtterance(slide.text)
       utterance.rate = 0.95
       if (bestVoiceRef.current) utterance.voice = bestVoiceRef.current
       if (i === content.slides.length - 1) utterance.onend = () => setReading(false)
@@ -158,26 +178,67 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     setPhase('quiz')
   }
 
+  const meta = topicMeta(module.topic)
+  // Kids never see the age-band suffix (it's a guardian-only disambiguator
+  // when a topic holds the same story name retold at several reading
+  // levels); a guardian previewing it wants to see exactly which version
+  // they're looking at, age band included.
+  const displayTitle = previewMode ? module.title : storyName(module.title)
+  const readMinutes = estimateReadMinutes(content.slides)
+  const fontScale = FONT_SCALES[fontScaleIndex]
+  const dark = bedtimeMode && phase === 'story'
+
+  const iconBtnStyle = {
+    width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    background: dark ? 'rgba(255,255,255,0.08)' : '#fff',
+    border: `1px solid ${dark ? 'rgba(255,255,255,0.2)' : '#e2e8f0'}`,
+    color: dark ? '#e2e8f0' : '#334155', cursor: 'pointer', fontSize: '0.95rem',
+  }
+
   return (
-    <div style={{ maxWidth: 460, margin: '0 auto' }}>
+    <div style={{
+      maxWidth: 460, margin: '0 auto', transition: 'background 0.2s',
+      ...(dark ? { background: '#1e293b', borderRadius: 20, padding: 16 } : {}),
+    }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10 }}>
-        <button className="btn btn-outline btn-sm" onClick={onExit}>← Back</button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#64748b', textAlign: 'right' }}>{subtitle ?? module.topicTitle}</span>
-          {phase === 'story' && (
+        <button
+          onClick={onExit}
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 700,
+            color: dark ? '#cbd5e1' : '#64748b', padding: 0, display: 'flex', alignItems: 'center', gap: 4,
+          }}
+        >
+          ‹ Stories
+        </button>
+        {phase === 'story' && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             <button
               type="button"
               onClick={toggleReadAloud}
               title={reading ? 'Stop reading' : 'Read story aloud'}
-              style={{
-                background: 'none', border: '1px solid #e2e8f0', borderRadius: 999, cursor: 'pointer',
-                fontSize: '1rem', padding: '4px 9px', lineHeight: 1, flexShrink: 0,
-              }}
+              style={iconBtnStyle}
             >
               {reading ? '⏹' : '🔊'}
             </button>
-          )}
-        </div>
+            <button
+              type="button"
+              onClick={() => setFontScaleIndex(i => (i + 1) % FONT_SCALES.length)}
+              title="Change text size"
+              style={{ ...iconBtnStyle, fontWeight: 800, fontSize: '0.85rem' }}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              onClick={() => setBedtimeMode(v => !v)}
+              title={bedtimeMode ? 'Turn off bedtime mode' : 'Bedtime mode'}
+              style={iconBtnStyle}
+            >
+              {bedtimeMode ? '☀️' : '🌙'}
+            </button>
+          </div>
+        )}
       </div>
 
       {phase !== 'result' && (
@@ -193,38 +254,56 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
 
       {phase === 'story' && (
         <div>
+          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: dark ? '#f1f5f9' : '#1e293b', margin: '0 0 4px' }}>
+            {displayTitle}
+          </h2>
+          <div style={{ fontSize: '0.85rem', color: dark ? '#94a3b8' : '#64748b', marginBottom: 18 }}>
+            {module.topicTitle} · {readMinutes} min
+          </div>
+
           <div style={{
-            background: '#fffdf7', border: '1px solid #f3e8c9', borderRadius: 20, padding: '28px 24px',
-            boxShadow: '0 6px 20px rgba(120,90,30,0.07)',
+            background: dark ? 'rgba(255,255,255,0.06)' : meta.bg, border: `1px solid ${dark ? 'rgba(255,255,255,0.15)' : meta.border}`,
+            borderRadius: 18, padding: '36px 20px', marginBottom: 20,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
           }}>
+            <span style={{ fontSize: '3.5rem', lineHeight: 1 }}>{content.slides[0]?.emoji}</span>
+          </div>
+
+          <div>
             {content.slides.map((slide, i) => (
-              <div key={i}>
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{
-                    width: 72, height: 72, borderRadius: '50%', background: '#fef3c7', margin: '0 auto 14px',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '2.2rem',
-                  }}>
-                    {slide.emoji}
-                  </div>
-                  <div style={{ fontFamily: 'Georgia, serif', fontStyle: 'italic', fontSize: '0.95rem', fontWeight: 700, color: '#92400e', marginBottom: 10 }}>
-                    {slide.title}
-                  </div>
-                  <p style={{ fontFamily: 'Georgia, serif', fontSize: '1.05rem', color: '#44403c', lineHeight: 1.8, margin: 0, textAlign: 'left' }}>
-                    {slide.text}
-                  </p>
-                </div>
-                {i < content.slides.length - 1 && (
-                  <div style={{ textAlign: 'center', color: '#d6c9a3', fontSize: '1.1rem', letterSpacing: '0.3em', margin: '26px 0' }}>
-                    • • •
-                  </div>
-                )}
-              </div>
+              <p
+                key={i}
+                style={{
+                  fontFamily: 'Georgia, serif', fontSize: `${1.05 * fontScale}rem`, color: dark ? '#e2e8f0' : '#334155',
+                  lineHeight: 1.8, margin: '0 0 16px',
+                }}
+              >
+                {slide.text}
+              </p>
             ))}
           </div>
+
+          {content.discussion && (
+            <div style={{
+              background: dark ? 'rgba(255,255,255,0.06)' : '#f8fafc', border: `1px solid ${dark ? 'rgba(255,255,255,0.15)' : '#e2e8f0'}`,
+              borderRadius: 14, padding: '16px 18px', marginBottom: 20,
+            }}>
+              <div style={{ fontWeight: 800, fontSize: '0.95rem', color: dark ? '#f1f5f9' : '#1e293b', marginBottom: 6 }}>
+                💬 Talk about the story
+              </div>
+              <p style={{ fontSize: '0.9rem', color: dark ? '#cbd5e1' : '#475569', lineHeight: 1.6, margin: '0 0 8px' }}>
+                {content.discussion}
+              </p>
+              <div style={{ fontSize: '0.75rem', color: dark ? '#94a3b8' : '#94a3b8' }}>
+                Optional · a good question to talk about together
+              </div>
+            </div>
+          )}
+
           <button
             className="btn btn-green"
             onClick={() => { window.speechSynthesis?.cancel(); setReading(false); setPhase('quiz') }}
-            style={{ width: '100%', marginTop: 20 }}
+            style={{ width: '100%' }}
           >
             The End · Answer a few questions 📝
           </button>
