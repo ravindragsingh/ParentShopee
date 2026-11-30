@@ -3,7 +3,7 @@ import re
 
 EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
 
-CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "rewardurkids@gmail.com")
+CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "info@rewardurkids.com")
 FRONTEND_URL  = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
 SMTP_HOST     = os.getenv("SMTP_HOST", "smtp.gmail.com")

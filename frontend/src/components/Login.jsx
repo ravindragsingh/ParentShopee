@@ -96,7 +96,7 @@ export function LegalAgreementSections() {
       </Section>
 
       <Section title="11. Contact">
-        If you have questions about this agreement, please use the Contact Us feature within the app after logging in, or email us directly at rewardurkids@gmail.com.
+        If you have questions about this agreement, please use the Contact Us feature within the app after logging in, or email us directly at info@rewardurkids.com.
       </Section>
     </>
   )
@@ -2001,7 +2001,7 @@ export default function Login() {
               {' · '}
               <button onClick={() => setShowLegal(true)}>Terms of Use</button>
               {' · '}
-              <button onClick={() => { window.location.href = 'mailto:rewardurkids@gmail.com' }}>Contact Us</button>
+              <button onClick={() => { window.location.href = 'mailto:info@rewardurkids.com' }}>Contact Us</button>
               {' · '}
               <button onClick={() => setShowHelp(true)}>Help</button>
               {' · '}
