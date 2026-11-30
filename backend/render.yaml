@@ -15,9 +15,11 @@ services:
         value: https://rewardurkids.com
       # This API service's own public URL -- used to embed an absolute image
       # link in a marketing email (see email_utils.send_marketing_email).
-      # Render's default pattern is https://<service name above>.onrender.com,
-      # or your mapped custom API domain if you've set one up. Set the real
-      # value in the Render dashboard.
+      # Find it on this service's page in the Render dashboard (currently
+      # https://parentshopee.onrender.com, or your mapped custom API domain
+      # if you've set one up -- note this doesn't actually match the `name:`
+      # declared above, the service was apparently renamed since). Set the
+      # real value in the Render dashboard.
       - key: API_BASE_URL
         sync: false
       # Required to actually send emails (activation links, Contact Us tickets).
