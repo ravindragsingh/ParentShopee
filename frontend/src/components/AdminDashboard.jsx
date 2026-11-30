@@ -1172,6 +1172,26 @@ function EmailConsentPanel() {
   const [sendError, setSendError] = useState('')
   const [sendResult, setSendResult] = useState('')
   const composeTextareaRef = useRef(null)
+  const [imageUrl, setImageUrl] = useState(null)
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const imageInputRef = useRef(null)
+
+  async function handleImagePick(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''  // lets picking the same file again re-trigger onChange
+    if (!file) return
+    setUploadingImage(true)
+    setImageError('')
+    try {
+      const result = await api.uploadMarketingImage(file)
+      setImageUrl(result.imageUrl)
+    } catch (err) {
+      setImageError(err.message)
+    } finally {
+      setUploadingImage(false)
+    }
+  }
 
   function toggleRecipient(id) {
     setExcludedIds(prev => {
@@ -1209,13 +1229,15 @@ function EmailConsentPanel() {
     setSending(true)
     setSendError('')
     try {
-      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id))
+      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id), imageUrl)
       setSendResult(result.message)
       setSubject('')
       setMessage('')
       setExcludedIds(new Set())
       setConfirming(false)
       setComposing(false)
+      setImageUrl(null)
+      setImageError('')
     } catch (err) {
       setSendError(err.message)
       setConfirming(false)
@@ -1275,6 +1297,43 @@ function EmailConsentPanel() {
             placeholder="Subject"
             style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 10, boxSizing: 'border-box' }}
           />
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Banner image <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional — shown at the top of the email, max 2 MB)</span>
+          </div>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleImagePick}
+            style={{ display: 'none' }}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            {imageUrl ? (
+              <>
+                <img src={imageUrl} alt="" style={{ height: 48, borderRadius: 6, border: '1px solid #e2e8f0' }} />
+                <button
+                  type="button"
+                  onClick={() => { setImageUrl(null); setImageError('') }}
+                  className="btn btn-sm"
+                  style={{ background: '#f1f5f9', color: '#475569', fontSize: '0.78rem' }}
+                >
+                  Remove image
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={uploadingImage}
+                className="btn btn-sm btn-outline"
+                style={{ fontSize: '0.8rem' }}
+              >
+                {uploadingImage ? 'Uploading…' : '🖼️ Attach image'}
+              </button>
+            )}
+          </div>
+          {imageError && <div className="error-msg" style={{ marginBottom: 10 }}>{imageError}</div>}
 
           <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
             Recipients ({recipientCount} of {eligibleRecipients.length} selected)
@@ -1339,7 +1398,7 @@ function EmailConsentPanel() {
               {sending ? 'Sending…' : confirming ? `Confirm & Send to ${recipientCount}` : 'Review & Send'}
             </button>
             <button
-              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()) }}
+              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()); setImageUrl(null); setImageError('') }}
               className="btn"
               style={{ padding: '7px 18px', fontSize: '0.85rem', background: '#f1f5f9', color: '#475569' }}
             >

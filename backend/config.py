@@ -6,6 +6,13 @@ EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
 CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "info@rewardurkids.com")
 FRONTEND_URL  = os.getenv("FRONTEND_URL", "http://localhost:5173")
 
+# The backend's own public URL -- needed to embed an absolute <img src> in a
+# marketing email (see email_utils.send_marketing_email). A relative
+# /static/... path means nothing to an email client opened on a recipient's
+# own device, unlike every other use of FRONTEND_URL above, which always
+# links back to the app itself rather than to an asset the backend hosts directly.
+API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:4001")
+
 SMTP_HOST     = os.getenv("SMTP_HOST", "smtp.gmail.com")
 try:
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

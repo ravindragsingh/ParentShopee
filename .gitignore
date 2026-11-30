@@ -20,6 +20,13 @@ backend/*.db-wal
 # version here.
 backend/static/story_audio/
 
+# Admin-uploaded images for marketing/product-update emails (see
+# routers/admin.admin_upload_marketing_image) -- runtime content, not source.
+# Note: on a host with an ephemeral filesystem (e.g. a Render redeploy), these
+# don't survive a restart -- re-upload if an already-sent email's image ever
+# goes broken after a deploy.
+backend/static/marketing_images/
+
 # Node
 node_modules/
 frontend/node_modules/

@@ -235,22 +235,37 @@ def send_admin_message_email(target_name: str, subject: str, message: str, to_ad
         return False
 
 
-def send_marketing_email(user: DBUser, subject: str, message: str, category: str) -> bool:
+def send_marketing_email(user: DBUser, subject: str, message: str, category: str, image_url: str = None) -> bool:
     """A product-update or marketing email, sent only to a guardian who's
     opted into `category` -- the caller (routers/admin.admin_send_bulk_email)
     is responsible for filtering the recipient list by that opt-in column
     before calling this one-at-a-time. Unlike every other email in this
     file, this always appends build_marketing_footer's unsubscribe link +
-    mailing address, since it's the one type those exist for."""
+    mailing address, since it's the one type those exist for.
+
+    `image_url` is optional -- an admin can attach one banner image per send
+    (uploaded via admin_content's upload-image endpoint, already an absolute
+    URL under API_BASE_URL by the time it gets here). Embedded as a plain
+    hosted <img>, not an inline cid attachment: one URL shared by every
+    recipient instead of re-encoding the same bytes into every single email,
+    and it degrades the normal, expected way (blocked-by-default images,
+    alt text) rather than needing anything special from the mail client."""
     plain_footer, html_footer = build_marketing_footer(user, category)
     full_subject = f"[Reward Ur Kids] {subject}"
+    image_plain = f"{image_url}\n\n" if image_url else ""
+    image_html = (
+        f"<img src=\"{escape(image_url)}\" alt=\"\" style=\"max-width:100%;border-radius:8px;margin-bottom:16px;display:block;\">"
+        if image_url else ""
+    )
     plain_body = (
         f"Hi {user.name},\n\n"
+        f"{image_plain}"
         f"{_strip_ticket_markup(message)}\n"
         f"{plain_footer}"
     )
     html_body = (
         f"<p>Hi {escape(user.name)},</p>"
+        f"{image_html}"
         f"<div style=\"white-space:pre-wrap;\">{_render_ticket_markup_html(message)}</div>"
         f"{html_footer}"
     )

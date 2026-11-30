@@ -13,6 +13,13 @@ services:
           property: connectionString
       - key: FRONTEND_URL
         value: https://rewardurkids.com
+      # This API service's own public URL -- used to embed an absolute image
+      # link in a marketing email (see email_utils.send_marketing_email).
+      # Render's default pattern is https://<service name above>.onrender.com,
+      # or your mapped custom API domain if you've set one up. Set the real
+      # value in the Render dashboard.
+      - key: API_BASE_URL
+        sync: false
       # Required to actually send emails (activation links, Contact Us tickets).
       # Without these, the backend just logs the email content to server logs
       # instead of sending it. Set the real values in the Render dashboard —

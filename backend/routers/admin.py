@@ -1,12 +1,15 @@
 from datetime import date
+from pathlib import Path
 from uuid import uuid4
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from config import COMPANY_MAILING_ADDRESS, EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS
+from config import (
+    API_BASE_URL, COMPANY_MAILING_ADDRESS, EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS,
+)
 from content_filter import check_content
 from database import get_db
 from deps import require_full_admin
@@ -167,6 +170,36 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
     ])
 
 
+# Same 2 MB cap ContactUs's screenshot upload already uses (frontend's
+# MAX_SCREENSHOT_MB) -- plenty for a banner image, small enough that a
+# clumsy upload can't balloon the email or the disk.
+_MAX_MARKETING_IMAGE_BYTES = 2 * 1024 * 1024
+_MARKETING_IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+_MARKETING_IMAGE_DIR = Path(__file__).resolve().parent.parent / "static" / "marketing_images"
+
+
+@router.post("/api/admin/email-consent/upload-image")
+async def admin_upload_marketing_image(file: UploadFile = File(...), user: DBUser = Depends(require_full_admin)):
+    """One image an admin can attach to a bulk marketing/product-update
+    email (see admin_send_bulk_email below) -- saved once under backend's
+    existing /static mount (see main.py) and reused via its URL for every
+    recipient, rather than re-encoding the same bytes into each email.
+    Returns an ABSOLUTE url (API_BASE_URL + the static path) since this is
+    meant to be embedded in an email opened on a recipient's own device, not
+    fetched by this app's own frontend."""
+    ext = _MARKETING_IMAGE_TYPES.get(file.content_type)
+    if not ext:
+        fail("Image must be PNG, JPG, GIF, or WEBP.", 400)
+    data = await file.read()
+    if len(data) > _MAX_MARKETING_IMAGE_BYTES:
+        fail(f"Image must be under {_MAX_MARKETING_IMAGE_BYTES // (1024 * 1024)} MB.", 400)
+
+    _MARKETING_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid4().hex}{ext}"
+    (_MARKETING_IMAGE_DIR / filename).write_bytes(data)
+    return ok({"imageUrl": f"{API_BASE_URL}/static/marketing_images/{filename}"})
+
+
 @router.post("/api/admin/email-consent/send")
 def admin_send_bulk_email(
     body: AdminBulkEmailBody, background_tasks: BackgroundTasks,
@@ -204,7 +237,9 @@ def admin_send_bulk_email(
         fail("No guardians are currently opted into that category.", 400)
 
     for recipient in recipients:
-        background_tasks.add_task(send_marketing_email, recipient, body.subject.strip(), body.message.strip(), body.category)
+        background_tasks.add_task(
+            send_marketing_email, recipient, body.subject.strip(), body.message.strip(), body.category, body.imageUrl,
+        )
 
     return ok({"message": f"Queued to send to {len(recipients)} recipient(s).", "recipientCount": len(recipients)})
 

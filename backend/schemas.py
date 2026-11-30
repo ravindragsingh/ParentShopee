@@ -152,6 +152,8 @@ class AdminBulkEmailBody(BaseModel):
     message: str
     recipientIds: Optional[List[str]] = None   # narrows the send to this subset of
     # whoever's actually opted into `category` -- never expands it, see admin_send_bulk_email
+    imageUrl: Optional[str] = None   # from admin_upload_marketing_image's response, if the
+    # admin attached one -- passed straight through to email_utils.send_marketing_email
 
 class MessageBody(BaseModel):
     receiver_id: str

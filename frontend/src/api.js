@@ -74,7 +74,41 @@ async function request(method, path, body, tokenOverride) {
   }
 }
 
+// Only multipart upload in the app -- request() always JSON.stringify's its
+// body, so this makes its own fetch call rather than extending that shared
+// helper for one caller. Returns the uploaded image's absolute URL (see
+// routers/admin.admin_upload_marketing_image).
+async function uploadMarketingImage(file) {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 25000)
+  const formData = new FormData()
+  formData.append('file', file)
+  const token = getToken()
+  try {
+    const res = await fetch(`${BASE_URL}/api/admin/email-consent/upload-image`, {
+      method: 'POST',
+      headers: {
+        'X-Client-Platform': Capacitor.getPlatform(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        // No Content-Type here -- the browser sets the multipart boundary itself.
+      },
+      body: formData,
+      signal: controller.signal,
+    })
+    clearTimeout(timeoutId)
+    const data = await res.json()
+    if (!data.success) throw new Error(data.error || 'Image upload failed')
+    return data.data
+  } catch (err) {
+    clearTimeout(timeoutId)
+    if (err.name === 'AbortError') throw new Error('Upload timed out. Please check your connection and try again.')
+    throw err
+  }
+}
+
 export const api = {
+  uploadMarketingImage,
+
   // Auth -- guardian identity is Firebase's job now (see src/firebase.js);
   // these endpoints only resolve a login identifier to an email, exchange a
   // verified Firebase ID token for our own app session, or run the business
@@ -249,7 +283,7 @@ export const api = {
   // Admin
   adminFamilies:           ()              => request('GET', '/api/admin/families'),
   adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
-  adminSendBulkEmail:      (category, subject, message, recipientIds) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds }),
+  adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl }),
   adminFamilyChores:       (familyId)      => request('GET', `/api/admin/family/${familyId}/chores`),
   adminFamilyTransactions: (familyId)      => request('GET', `/api/admin/family/${familyId}/transactions`),
   adminFamilyShop:         (familyId)      => request('GET', `/api/admin/family/${familyId}/shop`),
