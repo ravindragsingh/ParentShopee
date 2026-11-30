@@ -28,11 +28,9 @@ function speakText(text, enabled) {
 // backend/routers/future_ready.py and DBLearningModule.content).
 //
 // `fetchContent`/`completeApi` default to the Future-Ready endpoints but can
-// be swapped for another section's own {slides, quiz} content -- e.g. Moral
-// Stories reuses this entire player unchanged, just pointing it at
-// api.getMoralStoryContent/api.completeMoralStory instead (see
-// moralstories/MoralStoriesTab.jsx). The slide/quiz player itself has no
-// idea which section it's rendering.
+// be swapped for another section's own {slides, quiz} content -- Quests does
+// exactly that. (Bedtime/Moral Stories render through learn/StoryReader.jsx
+// instead -- a separate storybook-style player, not this slide-deck one.)
 export default function LessonModule({
   module, onExit, onCompleted, previewMode = false, subtitle,
   fetchContent = api.getLearningContent, completeApi = api.completeLearningModule,

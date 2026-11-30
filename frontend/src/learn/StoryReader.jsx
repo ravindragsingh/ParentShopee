@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
-// Stored title is "Story Name · Ages X–Y" -- see MoralStoriesTab.jsx's own
-// copy of this same helper for why the age band exists and why a kid never
-// sees it.
+// Stored title is "Story Name · Ages X–Y" -- see StoriesTab.jsx's own copy
+// of this same helper for why the age band exists and why a kid never sees it.
 function storyName(title) {
   const idx = title.indexOf('·')
   return idx === -1 ? title : title.slice(0, idx).trim()
@@ -33,16 +32,19 @@ function voices() {
   })
 }
 
-// Known-good voices worth asking for by name first, roughly best-to-worst,
-// across the platforms this app actually runs on (Chrome desktop/Android,
-// Safari/iOS). Falls through to "any non-local (cloud) English voice" --
-// cloud voices are near-universally more natural than a device's bundled
-// compact/offline ones -- then any ordinary local English voice.
+// Known-good voices worth asking for by exact name first, roughly
+// best-to-worst, on the platforms this app actually runs on (Chrome
+// desktop/Android, Safari/iOS/macOS). This exact-name list can never cover
+// every device though -- Android in particular reports its installed
+// Google/Samsung TTS voices under all sorts of locale-ish names
+// ("en-us-x-iol-network", "en-US-language", etc.) that don't match any
+// fixed string -- so anything not found here falls through to the scoring
+// heuristic below instead of just taking whatever's first in the list.
 const PREFERRED_VOICE_NAMES = [
   'Google US English', 'Google UK English Female', 'Google UK English Male',
   'Microsoft Aria Online (Natural) - English (United States)',
   'Microsoft Jenny Online (Natural) - English (United States)',
-  'Alex', 'Samantha', 'Daniel', 'Karen', 'Moira', 'Tessa', 'Victoria',
+  'Samantha (Enhanced)', 'Alex (Enhanced)', 'Alex', 'Samantha', 'Daniel', 'Karen', 'Moira', 'Tessa', 'Victoria',
 ]
 
 // macOS alone ships over a dozen "fun" novelty voices (robots, whispering,
@@ -57,16 +59,43 @@ const NOVELTY_VOICE_NAMES = new Set([
   'Deranged', 'Superstar', 'Ralph',
 ])
 
+// Substrings a platform tends to stick on its *better*-sounding voices:
+// "enhanced"/"premium" (iOS/macOS's upgraded on-device voices), "natural"/
+// "neural" (Windows/Edge's online voices), "online"/"network" (cloud- or
+// downloaded-voice flags, including how Android's TextToSpeech service
+// marks a higher-quality installed voice vs. its compact built-in one),
+// and the "google"/"microsoft" branding cloud voices usually carry. Scoring
+// by substring instead of a fixed name list is what catches a good voice
+// this file has never heard of -- a new OS version, a different English
+// locale, or an Android device's own voice names.
+const QUALITY_HINTS = ['enhanced', 'premium', 'natural', 'neural', 'online', 'network', 'google', 'microsoft']
+
+function voiceScore(v) {
+  if (NOVELTY_VOICE_NAMES.has(v.name)) return -1000
+  if (!v.lang?.startsWith('en')) return -500
+  let score = v.localService ? 0 : 20  // cloud-backed voices are near-universally better than bundled offline ones
+  const name = (v.name || '').toLowerCase()
+  for (const hint of QUALITY_HINTS) if (name.includes(hint)) score += 10
+  return score
+}
+
 function pickBestVoice(list) {
+  if (!list.length) return null
   for (const name of PREFERRED_VOICE_NAMES) {
     const v = list.find(v => v.name === name)
     if (v) return v
   }
-  const normal = v => v.lang?.startsWith('en') && !NOVELTY_VOICE_NAMES.has(v.name)
-  return list.find(v => !v.localService && normal(v))
-    || list.find(normal)
-    || list.find(v => v.lang?.startsWith('en'))
-    || list[0] || null
+  return [...list].sort((a, b) => voiceScore(b) - voiceScore(a))[0]
+}
+
+// One utterance per whole paragraph makes most engines render it as a
+// single unbroken, same-pitch stream with no real breath between
+// sentences -- a big part of what makes even a decent voice sound
+// "robotic." Queuing one utterance per sentence instead gives a natural
+// beat of silence at every sentence boundary (the gap between two
+// utterances finishing/starting), closer to how a person actually reads.
+function splitSentences(text) {
+  return text.match(/[^.!?]+[.!?]+(\s+|$)|[^.!?]+$/g)?.map(s => s.trim()).filter(Boolean) || [text]
 }
 
 // Shared by Moral Stories and Bedtime Stories -- both are the same
@@ -77,11 +106,12 @@ function pickBestVoice(list) {
 // (Moral Stories) or straight to a no-score "finished" celebration (Bedtime
 // Stories), decided purely by whether `content.quiz` has anything in it.
 //
-// `getContent`/`completeStory` are injected by the caller (MoralStoriesTab's
-// api.getMoralStoryContent/completeMoralStory vs BedtimeStoriesTab's
-// api.getBedtimeStoryContent/completeBedtimeStory) so this component never
-// needs to know which section it's actually talking to. `topicMeta` is
-// likewise the caller's own color/description lookup for its own topics.
+// `getContent`/`completeStory` are injected by the caller (StoriesTab picks
+// api.getMoralStoryContent/completeMoralStory or
+// api.getBedtimeStoryContent/completeBedtimeStory per-module, since its list
+// combines both sections) so this component never needs to know which
+// section it's actually talking to. `topicMeta` is likewise the caller's own
+// color/description lookup for its own topics.
 export default function StoryReader({ module, onExit, onCompleted, previewMode = false, getContent, completeStory, topicMeta }) {
   const [content, setContent] = useState(null)
   const [loadError, setLoadError] = useState('')
@@ -118,12 +148,19 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     if (!window.speechSynthesis) return
     if (!bestVoiceRef.current) bestVoiceRef.current = pickBestVoice(await voices())
     window.speechSynthesis.cancel()
-    content.slides.forEach((slide, i) => {
-      const utterance = new SpeechSynthesisUtterance(slide.text)
-      utterance.rate = 0.95
-      if (bestVoiceRef.current) utterance.voice = bestVoiceRef.current
-      if (i === content.slides.length - 1) utterance.onend = () => setReading(false)
-      window.speechSynthesis.speak(utterance)
+    const sentencesPerSlide = content.slides.map(slide => splitSentences(slide.text))
+    const lastSlide = sentencesPerSlide[sentencesPerSlide.length - 1]
+    sentencesPerSlide.forEach(sentences => {
+      sentences.forEach(sentence => {
+        const utterance = new SpeechSynthesisUtterance(sentence)
+        utterance.rate = 0.95
+        utterance.pitch = 1
+        if (bestVoiceRef.current) utterance.voice = bestVoiceRef.current
+        if (sentences === lastSlide && sentence === sentences[sentences.length - 1]) {
+          utterance.onend = () => setReading(false)
+        }
+        window.speechSynthesis.speak(utterance)
+      })
     })
     setReading(true)
   }
