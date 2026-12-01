@@ -117,7 +117,8 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
   const [content, setContent] = useState(null)
   const [loadError, setLoadError] = useState('')
   const [phase, setPhase] = useState('story') // 'story' | 'quiz' | 'result'
-  const [reading, setReading] = useState(false)
+  const [reading, setReading] = useState(false) // true for the whole playing-or-paused session, not just while audio is actually sounding
+  const [paused, setPaused] = useState(false)
   const bestVoiceRef = useRef(null)
   const audioRef = useRef(null)
   const [quizIndex, setQuizIndex] = useState(0)
@@ -152,18 +153,36 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
   // brand new story the backend's backfill job hasn't reached), in which
   // case this falls back to the old live browser TTS so read-aloud still
   // works immediately either way.
+  //
+  // Three states, not two: not reading at all, reading, or reading-but-
+  // paused -- pausing has to actually hold position rather than just
+  // stopping, so tapping the button again picks back up instead of
+  // restarting the whole story from the first page.
   function toggleReadAloud() {
-    if (reading) {
-      window.speechSynthesis?.cancel()
-      audioRef.current?.pause()
-      setReading(false)
-      return
-    }
-    if (content.audioUrl) {
+    if (reading && !paused) {
+      pauseReadAloud()
+    } else if (reading && paused) {
+      resumeReadAloud()
+    } else if (content.audioUrl) {
       playPreGeneratedAudio()
     } else {
       speakWithBrowserTts()
     }
+  }
+
+  function pauseReadAloud() {
+    audioRef.current?.pause()
+    window.speechSynthesis?.pause()
+    setPaused(true)
+  }
+
+  function resumeReadAloud() {
+    if (audioRef.current) {
+      audioRef.current.play().catch(() => { setReading(false); setPaused(false); speakWithBrowserTts() })
+    } else {
+      window.speechSynthesis?.resume()
+    }
+    setPaused(false)
   }
 
   function playPreGeneratedAudio() {
@@ -175,12 +194,18 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     const absoluteUrl = `${BASE_URL}${content.audioUrl}`
     if (!audioRef.current || audioRef.current.src !== absoluteUrl) {
       audioRef.current = new Audio(absoluteUrl)
-      audioRef.current.onended = () => setReading(false)
-      audioRef.current.onerror = () => { setReading(false); speakWithBrowserTts() }
+      audioRef.current.onended = () => { setReading(false); setPaused(false) }
+      audioRef.current.onerror = () => { setReading(false); setPaused(false); speakWithBrowserTts() }
     }
+    // playPreGeneratedAudio is only ever called to start fresh (resuming a
+    // paused session goes through resumeReadAloud instead, which never
+    // touches currentTime) -- so this always rewinds to the top, including
+    // the "replay after it already finished once" case, where the element
+    // is still the same one sitting at its own end.
     audioRef.current.currentTime = 0
-    audioRef.current.play().catch(() => { setReading(false); speakWithBrowserTts() })
+    audioRef.current.play().catch(() => { setReading(false); setPaused(false); speakWithBrowserTts() })
     setReading(true)
+    setPaused(false)
   }
 
   async function speakWithBrowserTts() {
@@ -196,12 +221,13 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
         utterance.pitch = 1
         if (bestVoiceRef.current) utterance.voice = bestVoiceRef.current
         if (sentences === lastSlide && sentence === sentences[sentences.length - 1]) {
-          utterance.onend = () => setReading(false)
+          utterance.onend = () => { setReading(false); setPaused(false) }
         }
         window.speechSynthesis.speak(utterance)
       })
     })
     setReading(true)
+    setPaused(false)
   }
 
   if (loadError) {
@@ -254,6 +280,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     window.speechSynthesis?.cancel()
     audioRef.current?.pause()
     setReading(false)
+    setPaused(false)
     if (previewMode) {
       setResult({ alreadyCompleted: false, pointsAwarded: 0, preview: true })
       setPhase('result')
@@ -319,10 +346,10 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
             <button
               type="button"
               onClick={toggleReadAloud}
-              title={reading ? 'Stop reading' : 'Read story aloud'}
+              title={!reading ? 'Read story aloud' : paused ? 'Resume reading' : 'Pause reading'}
               style={iconBtnStyle}
             >
-              {reading ? '⏹' : '🔊'}
+              {!reading ? '🔊' : paused ? '▶️' : '⏸'}
             </button>
             <button
               type="button"
