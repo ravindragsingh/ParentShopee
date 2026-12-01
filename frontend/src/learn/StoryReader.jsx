@@ -319,21 +319,22 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
   const dark = bedtimeMode && phase === 'story'
 
   const iconBtnStyle = {
-    width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
+    width: 44, height: 44, borderRadius: 12, flexShrink: 0,
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     background: dark ? 'rgba(255,255,255,0.08)' : '#fff',
     border: `1px solid ${dark ? 'rgba(255,255,255,0.2)' : '#e2e8f0'}`,
-    color: dark ? '#e2e8f0' : '#334155', cursor: 'pointer', fontSize: '0.95rem',
+    color: dark ? '#e2e8f0' : '#334155', cursor: 'pointer', fontSize: '1.05rem',
   }
-  // Filled with the topic's own color (instead of the plain white/outline
-  // the other two icon buttons use) and a bit bigger -- read-aloud is the
-  // one of these three worth a kid noticing at a glance, not just another
-  // small setting toggle.
+  // A labeled pill, not just an icon, and tinted with the topic's own color
+  // (instead of the plain white/outline the other two buttons use) -- it's
+  // the one of these three worth a kid noticing at a glance, not just
+  // another small setting toggle.
   const readAloudBtnStyle = {
-    ...iconBtnStyle,
-    width: 44, height: 44, fontSize: '1.2rem',
-    background: meta.color, border: 'none', color: '#fff',
-    boxShadow: `0 2px 10px ${meta.color}77`,
+    display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0,
+    height: 44, padding: '0 18px', borderRadius: 999, border: 'none', cursor: 'pointer',
+    background: dark ? 'rgba(255,255,255,0.12)' : meta.bg,
+    color: dark ? '#e2e8f0' : meta.color,
+    fontWeight: 800, fontSize: '1rem',
   }
 
   return (
@@ -341,12 +342,16 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
       maxWidth: 460, margin: '0 auto', transition: 'background 0.2s',
       ...(dark ? { background: '#1e293b', borderRadius: 20, padding: 16 } : {}),
     }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10 }}>
+      <div style={{
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10,
+        paddingBottom: 16, marginBottom: 20,
+        borderBottom: `1px solid ${dark ? 'rgba(255,255,255,0.15)' : '#e2e8f0'}`,
+      }}>
         <button
           onClick={onExit}
           style={{
-            background: 'none', border: 'none', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 700,
-            color: dark ? '#cbd5e1' : '#64748b', padding: 0, display: 'flex', alignItems: 'center', gap: 4,
+            background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.2rem', fontWeight: 800,
+            color: dark ? '#f1f5f9' : '#1e293b', padding: 0, display: 'flex', alignItems: 'center', gap: 6,
           }}
         >
           ‹ Stories
@@ -359,13 +364,14 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
               title={!reading ? 'Read story aloud' : paused ? 'Resume reading' : 'Pause reading'}
               style={readAloudBtnStyle}
             >
-              {!reading ? '🔊' : paused ? '▶️' : '⏸'}
+              <span style={{ fontSize: '1.1rem' }}>{!reading ? '🔊' : paused ? '▶️' : '⏸'}</span>
+              {!reading ? 'Read aloud' : paused ? 'Resume' : 'Pause'}
             </button>
             <button
               type="button"
               onClick={() => setFontScaleIndex(i => (i + 1) % FONT_SCALES.length)}
               title="Change text size"
-              style={{ ...iconBtnStyle, fontWeight: 800, fontSize: '0.85rem' }}
+              style={{ ...iconBtnStyle, fontWeight: 800, fontSize: '0.9rem' }}
             >
               Aa
             </button>
@@ -381,7 +387,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
         )}
       </div>
 
-      {phase !== 'result' && (
+      {phase === 'quiz' && (
         <div style={{ textAlign: 'center', marginBottom: 14 }}>
           <span style={{
             fontSize: '0.78rem', fontWeight: 700, color: '#0f766e', background: '#f0fdfa',
@@ -394,19 +400,32 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
 
       {phase === 'story' && (
         <div>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 800, color: dark ? '#f1f5f9' : '#1e293b', margin: '0 0 4px' }}>
-            {displayTitle}
-          </h2>
-          <div style={{ fontSize: '0.85rem', color: dark ? '#94a3b8' : '#64748b', marginBottom: 18 }}>
-            {module.topicTitle} · {readMinutes} min
-          </div>
-
-          <div style={{
-            background: dark ? 'rgba(255,255,255,0.06)' : meta.bg, border: `1px solid ${dark ? 'rgba(255,255,255,0.15)' : meta.border}`,
-            borderRadius: 18, padding: '36px 20px', marginBottom: 20,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-          }}>
-            <span style={{ fontSize: '3.5rem', lineHeight: 1 }}>{content.slides[0]?.emoji}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 22 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: '0.95rem', fontWeight: 800, color: meta.color, marginBottom: 4 }}>
+                {module.topicTitle}
+              </div>
+              <h2 style={{ fontSize: '1.9rem', fontWeight: 800, color: dark ? '#f1f5f9' : '#1e293b', margin: '0 0 10px', lineHeight: 1.15 }}>
+                {displayTitle}
+              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.85rem', color: dark ? '#94a3b8' : '#64748b' }}>
+                  Ages {module.ageMin}–{module.ageMax} · {readMinutes} min
+                </span>
+                <span style={{
+                  fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap',
+                  color: dark ? '#e2e8f0' : meta.color, background: dark ? 'rgba(255,255,255,0.12)' : meta.bg,
+                  border: `1px solid ${dark ? 'rgba(255,255,255,0.2)' : meta.border}`, borderRadius: 999, padding: '4px 12px',
+                }}>
+                  ⭐ Earn {module.points} points
+                </span>
+              </div>
+            </div>
+            <div style={{ position: 'relative', flexShrink: 0, fontSize: '3.8rem', lineHeight: 1 }}>
+              {content.slides[0]?.emoji}
+              <span style={{ position: 'absolute', top: -6, left: -14, fontSize: '1rem' }}>✨</span>
+              <span style={{ position: 'absolute', bottom: -2, right: -14, fontSize: '0.85rem' }}>✨</span>
+            </div>
           </div>
 
           <div>
