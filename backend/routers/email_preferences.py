@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import DBUser
+from models import DBCustomEmailRecipient, DBUser
 from responses import fail, ok
 
 router = APIRouter()
@@ -20,17 +20,25 @@ def unsubscribe_from_emails(token: str, category: str = "all", db: Session = Dep
     footer link turn off just that category (the two opt-ins are collected
     separately at registration, so revoking one shouldn't silently revoke the
     other); "all" turns off both, for a link that doesn't want to make that
-    distinction."""
+    distinction.
+
+    Checks DBUser first (every registered guardian, and any admin-typed
+    custom email that happened to match one -- see admin_send_bulk_email),
+    then DBCustomEmailRecipient (a hand-typed address with no account at
+    all) -- a token only ever matches one of the two tables, never both."""
     if category not in ("product_updates", "marketing", "all"):
         fail("Unknown email category.", 400)
     user = db.query(DBUser).filter(DBUser.unsubscribe_token == token).first()
-    if not user:
+    custom_recipient = None if user else db.query(DBCustomEmailRecipient).filter(DBCustomEmailRecipient.unsubscribe_token == token).first()
+    if not user and not custom_recipient:
         fail("This unsubscribe link is invalid or has already been used.", 404)
 
     if category in ("product_updates", "all"):
-        user.product_updates_opt_in = "0"
+        if user: user.product_updates_opt_in = "0"
+        else: custom_recipient.product_updates_suppressed = "1"
     if category in ("marketing", "all"):
-        user.marketing_opt_in = "0"
+        if user: user.marketing_opt_in = "0"
+        else: custom_recipient.marketing_suppressed = "1"
     db.commit()
 
     if category == "all":

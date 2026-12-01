@@ -21,9 +21,9 @@ from helpers import (
     purchase_dict, referral_payout_dict, safe_user, shop_dict, ticket_dict,
 )
 from models import (
-    DBChore, DBEmailCampaign, DBLearningCompletion, DBLearningModule, DBQuestLog, DBReadingLog, DBReadingLogEntry,
-    DBRecurringTemplate, DBReferralPayout, DBShopItem, DBShopPurchase, DBSupportTicket, DBSupportTicketReply,
-    DBTransaction, DBUser, DBWallet,
+    DBChore, DBCustomEmailRecipient, DBEmailCampaign, DBLearningCompletion, DBLearningModule, DBQuestLog,
+    DBReadingLog, DBReadingLogEntry, DBRecurringTemplate, DBReferralPayout, DBShopItem, DBShopPurchase,
+    DBSupportTicket, DBSupportTicketReply, DBTransaction, DBUser, DBWallet,
 )
 from responses import fail, ok
 from schemas import (
@@ -267,10 +267,30 @@ def admin_send_bulk_email(
         if addr.lower() in sent_emails_lower:
             continue  # already getting it via the opted-in list above
         sent_emails_lower.add(addr.lower())
-        recipient_emails.append(addr)
         matching_user = db.query(DBUser).filter(func.lower(DBUser.email) == addr.lower()).first()
-        to_name = matching_user.name if matching_user else "there"
-        unsubscribe_token = matching_user.unsubscribe_token if matching_user else None
+        if matching_user:
+            to_name, unsubscribe_token = matching_user.name, matching_user.unsubscribe_token
+        else:
+            # No account to pull a real unsubscribe token/opt-in columns
+            # from -- get-or-create a standing identity row for this exact
+            # address so it has a stable, working unsubscribe link (not
+            # just a "reply to opt out" request), and so a later send to
+            # the same address honors an opt-out from an earlier one.
+            custom_recipient = db.query(DBCustomEmailRecipient).filter(DBCustomEmailRecipient.email == addr.lower()).first()
+            if not custom_recipient:
+                custom_recipient = DBCustomEmailRecipient(
+                    email=addr.lower(), unsubscribe_token=str(uuid4()), created_at=now(),
+                )
+                db.add(custom_recipient)
+                db.commit()
+            is_suppressed = (
+                custom_recipient.product_updates_suppressed if body.category == "product_updates"
+                else custom_recipient.marketing_suppressed
+            ) == "1"
+            if is_suppressed:
+                continue  # this address unsubscribed from this category earlier -- honor it
+            to_name, unsubscribe_token = "there", custom_recipient.unsubscribe_token
+        recipient_emails.append(addr)
         background_tasks.add_task(
             send_marketing_email, addr, to_name, subject, message,
             body.category, body.imageUrl, unsubscribe_token,

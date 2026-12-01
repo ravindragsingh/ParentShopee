@@ -488,3 +488,23 @@ class DBEmailCampaign(Base):
     recipient_count  = Column(Integer, nullable=False)
     sent_by_name     = Column(String, nullable=False)   # snapshot of which admin sent it
     sent_at          = Column(String, nullable=False)
+
+
+class DBCustomEmailRecipient(Base):
+    """Identity row for a hand-typed email address an admin has sent a
+    campaign to via customEmails (see routers/admin.admin_send_bulk_email)
+    that doesn't match any registered DBUser -- created the first time that
+    address is used, so later sends to the same address, and the
+    unsubscribe link in its footer, both land on this same stable row
+    instead of a dead-end every time. The *_suppressed columns mirror
+    DBUser's own product_updates_opt_in/marketing_opt_in, just inverted (no
+    row for an address = never opted out) -- this table only ever matters
+    for addresses with no account at all; a custom email that happens to
+    match a real user keeps using that user's own opt-in columns instead,
+    never this table."""
+    __tablename__ = "custom_email_recipients"
+    email                      = Column(String, primary_key=True)  # always lowercased
+    unsubscribe_token          = Column(String, nullable=False, unique=True)
+    product_updates_suppressed = Column(String, default="0")
+    marketing_suppressed       = Column(String, default="0")
+    created_at                 = Column(String, nullable=False)
