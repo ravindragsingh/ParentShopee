@@ -18,7 +18,10 @@ from database import SessionLocal, engine, Base
 from email_utils import send_email
 from bedtime_stories_seed import seed_bedtime_stories
 from moral_stories_seed import seed_moral_stories
-from seed import backfill_sample_ids, ensure_demo_accounts, migrate_legacy_learning_content, reconcile_custom_item_counts, seed_db
+from seed import (
+    backfill_sample_ids, backfill_unsubscribe_tokens, ensure_demo_accounts, migrate_legacy_learning_content,
+    reconcile_custom_item_counts, seed_db,
+)
 from story_audio import start_story_audio_backfill
 from models import DBUser
 from routers import admin, admin_content, auth, bedtime_stories, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
@@ -193,6 +196,8 @@ def startup():
             ("users", "product_updates_opt_in", "VARCHAR"),
             ("users", "marketing_opt_in", "VARCHAR"),
             ("users", "unsubscribe_token", "VARCHAR"),
+            ("users", "product_updates_unsubscribed_at", "VARCHAR"),
+            ("users", "marketing_unsubscribed_at", "VARCHAR"),
         ]:
             try:
                 if "sqlite" in str(engine.url):
@@ -298,6 +303,7 @@ def startup():
         seed_db(db)
         ensure_demo_accounts(db)
         backfill_sample_ids(db)
+        backfill_unsubscribe_tokens(db)
         reconcile_custom_item_counts(db)
     finally:
         db.close()

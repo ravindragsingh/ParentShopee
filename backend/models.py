@@ -88,6 +88,14 @@ class DBUser(Base):
     product_updates_opt_in = Column(String, default="0")   # "1"/"0"
     marketing_opt_in       = Column(String, default="0")   # "1"/"0"
     unsubscribe_token      = Column(String, unique=True, nullable=True, index=True)
+    # Set the one time a guardian actually clicks an unsubscribe link (see
+    # routers/email_preferences.py) -- there's no in-app way to opt back in
+    # once unsubscribed, so this is a one-way timestamp, not kept in sync
+    # with the opt_in flag above on every change. NULL means either still
+    # opted in, or never opted in to begin with (both look like "0" above;
+    # this is what tells an admin which one it actually is).
+    product_updates_unsubscribed_at = Column(String, nullable=True)
+    marketing_unsubscribed_at       = Column(String, nullable=True)
 
 
 class DBChore(Base):

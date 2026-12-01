@@ -165,6 +165,11 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
             "type": "Co-Guardian" if g.co_guardian_of else "Primary Guardian",
             "productUpdatesOptIn": g.product_updates_opt_in == "1",
             "marketingOptIn": g.marketing_opt_in == "1",
+            # NULL means either still opted in or never opted in at all --
+            # only meaningful (and only ever shown) when the opt-in above
+            # is false; see models.DBUser's own comment on these two.
+            "productUpdatesUnsubscribedAt": g.product_updates_unsubscribed_at,
+            "marketingUnsubscribedAt": g.marketing_unsubscribed_at,
         }
         for g in guardians
     ])

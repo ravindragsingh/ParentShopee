@@ -140,6 +140,23 @@ def backfill_sample_ids(db: Session) -> None:
     db.commit()
 
 
+def backfill_unsubscribe_tokens(db: Session) -> None:
+    """One-time: give every guardian/co-guardian/admin account created
+    before unsubscribe_token existed a real token, same as routers/auth.py
+    already sets for every new registration. Without this, a pre-existing
+    account's unsubscribe_token stays NULL forever (ADD COLUMN in main.py
+    only creates the column, it can't know what to fill old rows with) --
+    email_utils.build_marketing_footer then has nothing to build a real
+    unsubscribe link from and falls back to a generic "reply to opt out"
+    request for that guardian specifically, even though they were sent to
+    as a normal opted-in recipient, not a hand-typed custom email. Re-running
+    this on every startup is safe: a row either already has a token (skipped)
+    or gets one exactly once."""
+    for u in db.query(DBUser).filter(DBUser.unsubscribe_token == None, DBUser.role.in_(("guardian", "admin"))).all():
+        u.unsubscribe_token = str(uuid4())
+    db.commit()
+
+
 def reconcile_custom_item_counts(db: Session) -> None:
     """chores_added_count / shop_items_added_count are meant to reflect custom
     items currently in use -- deleting one frees its slot back up (see the

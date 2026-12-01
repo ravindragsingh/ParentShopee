@@ -1151,6 +1151,22 @@ const PAYOUT_STATUS_STYLE = {
   rejected:  { bg: '#fef2f2', color: '#b91c1c' },
 }
 
+// "—" if never opted in to begin with (opt_in false, no unsubscribe
+// timestamp) vs. "Unsubscribed M/D/YY" if they actively clicked an
+// unsubscribe link at some point -- both look identical as a bare boolean,
+// but they're different things for an admin reading this table.
+function consentCellContent(optedIn, unsubscribedAt) {
+  if (optedIn) return '✅'
+  if (unsubscribedAt) {
+    return (
+      <span style={{ color: '#b45309', fontSize: '0.76rem', fontWeight: 600 }} title={new Date(unsubscribedAt).toLocaleString()}>
+        Unsubscribed {new Date(unsubscribedAt).toLocaleDateString()}
+      </span>
+    )
+  }
+  return '—'
+}
+
 // Primary guardians only -- the only accounts ever asked the two email-consent
 // questions at registration (see register_finalize/google_complete); kids,
 // co-guardians, and admins never appear here since they're never emailed
@@ -1589,8 +1605,8 @@ function EmailConsentPanel() {
                   <td style={{ padding: '10px 14px' }}>{r.name}</td>
                   <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.type}</td>
                   <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email || '—'}</td>
-                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.productUpdatesOptIn ? '✅' : '—'}</td>
-                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{r.marketingOptIn ? '✅' : '—'}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.productUpdatesOptIn, r.productUpdatesUnsubscribedAt)}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.marketingOptIn, r.marketingUnsubscribedAt)}</td>
                 </tr>
               ))}
             </tbody>

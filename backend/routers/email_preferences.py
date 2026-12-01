@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from database import get_db
+from helpers import now
 from models import DBCustomEmailRecipient, DBUser
 from responses import fail, ok
 
@@ -33,12 +34,19 @@ def unsubscribe_from_emails(token: str, category: str = "all", db: Session = Dep
     if not user and not custom_recipient:
         fail("This unsubscribe link is invalid or has already been used.", 404)
 
+    ts = now()
     if category in ("product_updates", "all"):
-        if user: user.product_updates_opt_in = "0"
-        else: custom_recipient.product_updates_suppressed = "1"
+        if user:
+            user.product_updates_opt_in = "0"
+            user.product_updates_unsubscribed_at = ts
+        else:
+            custom_recipient.product_updates_suppressed = "1"
     if category in ("marketing", "all"):
-        if user: user.marketing_opt_in = "0"
-        else: custom_recipient.marketing_suppressed = "1"
+        if user:
+            user.marketing_opt_in = "0"
+            user.marketing_unsubscribed_at = ts
+        else:
+            custom_recipient.marketing_suppressed = "1"
     db.commit()
 
     if category == "all":
