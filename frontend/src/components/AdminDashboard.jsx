@@ -1232,6 +1232,28 @@ function EmailConsentPanel() {
   const [campaignDetailLoading, setCampaignDetailLoading] = useState(false)
   const [deletingCampaignId, setDeletingCampaignId] = useState(null)
 
+  const [customResubEmail, setCustomResubEmail] = useState('')
+  const [customResubCategory, setCustomResubCategory] = useState('all')
+  const [customResubBusy, setCustomResubBusy] = useState(false)
+  const [customResubError, setCustomResubError] = useState('')
+  const [customResubResult, setCustomResubResult] = useState('')
+
+  async function handleCustomResubscribe() {
+    const email = customResubEmail.trim()
+    if (!email) return
+    setCustomResubBusy(true)
+    setCustomResubError('')
+    setCustomResubResult('')
+    try {
+      const result = await api.adminResubscribeCustomEmail(email, customResubCategory)
+      setCustomResubResult(`${result.email} is resubscribed (product updates: ${result.productUpdatesSuppressed ? 'still off' : 'on'}, marketing: ${result.marketingSuppressed ? 'still off' : 'on'}).`)
+    } catch (err) {
+      setCustomResubError(err.message)
+    } finally {
+      setCustomResubBusy(false)
+    }
+  }
+
   const loadCampaigns = useCallback(() => {
     setCampaignsLoading(true)
     api.adminListCampaigns()
@@ -1581,6 +1603,41 @@ function EmailConsentPanel() {
             })}
           </div>
         )}
+      </div>
+
+      <div style={{ marginBottom: 20, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '14px 16px' }}>
+        <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4, fontSize: '0.9rem' }}>Resubscribe a Custom Email</div>
+        <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginBottom: 10 }}>
+          For a hand-typed address with no account (one you sent to via "Also send to" above) that's since unsubscribed -- including an unintended unsubscribe from an email security scanner auto-opening the link in an email it received.
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            value={customResubEmail}
+            onChange={e => { setCustomResubEmail(e.target.value); setCustomResubResult(''); setCustomResubError('') }}
+            placeholder="person@example.com"
+            style={{ flex: '1 1 220px', padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem', boxSizing: 'border-box' }}
+          />
+          <select
+            value={customResubCategory}
+            onChange={e => setCustomResubCategory(e.target.value)}
+            style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem' }}
+          >
+            <option value="all">Both categories</option>
+            <option value="product_updates">Product Updates only</option>
+            <option value="marketing">Marketing only</option>
+          </select>
+          <button
+            type="button"
+            onClick={handleCustomResubscribe}
+            disabled={customResubBusy || !customResubEmail.trim()}
+            className="btn btn-sm"
+            style={{ background: '#0d9488', color: '#fff', fontSize: '0.82rem' }}
+          >
+            {customResubBusy ? 'Resubscribing…' : 'Resubscribe'}
+          </button>
+        </div>
+        {customResubError && <div className="error-msg" style={{ marginTop: 8 }}>{customResubError}</div>}
+        {customResubResult && <div style={{ marginTop: 8, color: '#166534', fontSize: '0.82rem', fontWeight: 600 }}>{customResubResult}</div>}
       </div>
 
       <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>

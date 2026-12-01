@@ -123,8 +123,13 @@ export const api = {
     request('POST', '/api/auth/register/finalize', body),
   activateAccount: (token) =>
     request('POST', '/api/auth/activate', { token }),
-  unsubscribeFromEmails: (token, category) =>
+  // Split in two so a link preview / email security scanner prefetching the
+  // GET can never itself unsubscribe anyone -- only the POST (from an
+  // explicit button click on the confirmation page) actually does anything.
+  checkUnsubscribeLink: (token, category) =>
     request('GET', `/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`),
+  unsubscribeFromEmails: (token, category) =>
+    request('POST', `/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`),
   resendActivation: (username) =>
     request('POST', '/api/auth/resend-activation', { username }),
   forgotPassword: (username, email) =>
@@ -285,6 +290,7 @@ export const api = {
   adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
   adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl, customEmails) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl, customEmails }),
   adminResubscribeGuardian:(userId, category) => request('POST', `/api/admin/email-consent/${userId}/resubscribe?category=${category}`),
+  adminResubscribeCustomEmail: (email, category) => request('POST', `/api/admin/email-consent/custom-recipients/resubscribe?email=${encodeURIComponent(email)}&category=${category}`),
   adminListCampaigns:      ()           => request('GET', '/api/admin/email-consent/campaigns'),
   adminGetCampaign:        (id)         => request('GET', `/api/admin/email-consent/campaigns/${id}`),
   adminDeleteCampaign:     (id)         => request('DELETE', `/api/admin/email-consent/campaigns/${id}`),

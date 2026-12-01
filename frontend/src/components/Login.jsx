@@ -1131,16 +1131,34 @@ export function ActivatePage() {
 // email_utils.build_marketing_footer) -- works with no login, same one-click
 // pattern as ActivatePage above.
 
+const _UNSUBSCRIBE_CATEGORY_LABELS = {
+  product_updates: 'how-to-use-the-app and new-feature emails',
+  marketing: 'marketing emails',
+  all: 'product-update and marketing emails',
+}
+
 export function UnsubscribePage() {
   const navigate = useNavigate()
-  const [status, setStatus] = useState('loading') // loading | success | error
+  // loading (checking the link) -> confirm (valid, waiting on the button)
+  // -> submitting (actually unsubscribing) -> success | error. The GET
+  // check never unsubscribes anyone by itself -- email security scanners
+  // routinely pre-fetch every link in an incoming email (including this
+  // one) to check for phishing, and a link that unsubscribed on page load
+  // would get silently triggered by that prefetch, not by the person it
+  // was addressed to. Only clicking the button below actually does
+  // anything (see api.unsubscribeFromEmails, a POST).
+  const [status, setStatus] = useState('loading')
   const [message, setMessage] = useState('')
   const requested = useRef(false)
+  const tokenRef = useRef(null)
+  const categoryRef = useRef('all')
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const token = params.get('token')
     const category = params.get('category') || 'all'
+    tokenRef.current = token
+    categoryRef.current = category
     if (!token) {
       setStatus('error')
       setMessage('This unsubscribe link is missing its token.')
@@ -1148,7 +1166,17 @@ export function UnsubscribePage() {
     }
     if (requested.current) return
     requested.current = true
-    api.unsubscribeFromEmails(token, category)
+    api.checkUnsubscribeLink(token, category)
+      .then(() => setStatus('confirm'))
+      .catch(err => {
+        setStatus('error')
+        setMessage(err.message)
+      })
+  }, [])
+
+  function handleConfirm() {
+    setStatus('submitting')
+    api.unsubscribeFromEmails(tokenRef.current, categoryRef.current)
       .then(data => {
         setStatus('success')
         setMessage(data.message)
@@ -1157,13 +1185,28 @@ export function UnsubscribePage() {
         setStatus('error')
         setMessage(err.message)
       })
-  }, [])
+  }
+
+  const categoryLabel = _UNSUBSCRIBE_CATEGORY_LABELS[categoryRef.current] || _UNSUBSCRIBE_CATEGORY_LABELS.all
 
   return (
     <div className="login-wrapper" style={{ flexDirection: 'column', gap: 0, padding: '24px 16px' }}>
       <div className="login-shell">
         <div className="login-card" style={{ textAlign: 'center' }}>
           {status === 'loading' && (
+            <p style={{ fontSize: '0.95rem', color: '#64748b' }}>Checking your link…</p>
+          )}
+          {status === 'confirm' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>✉️</div>
+              <h1 className="login-title">Unsubscribe?</h1>
+              <p className="login-subtitle">You're about to stop receiving {categoryLabel}.</p>
+              <button className="login-btn" onClick={handleConfirm}>
+                Yes, unsubscribe me
+              </button>
+            </>
+          )}
+          {status === 'submitting' && (
             <p style={{ fontSize: '0.95rem', color: '#64748b' }}>Updating your email preferences…</p>
           )}
           {status === 'success' && (

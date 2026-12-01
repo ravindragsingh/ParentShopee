@@ -175,6 +175,36 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
     ])
 
 
+@router.post("/api/admin/email-consent/custom-recipients/resubscribe")
+def admin_resubscribe_custom_email(email: str, category: str = "all", db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Same idea as admin_resubscribe_guardian below, but for a hand-typed
+    customEmails address with no DBUser account at all (see
+    DBCustomEmailRecipient) -- these can get suppressed the same way a
+    registered guardian can (an explicit unsubscribe click, or an email
+    security scanner auto-prefetching the unsubscribe link in an email it
+    received, which looks identical on this end). There's no listing UI
+    for this table the way there is for guardians, so the admin enters the
+    exact address to look up directly rather than picking from a list.
+    Declared ahead of /{user_id}/resubscribe below -- FastAPI matches
+    routes in declaration order, and "custom-recipients" would otherwise
+    get swallowed by that route's {user_id} path parameter."""
+    if category not in ("product_updates", "marketing", "all"):
+        fail("Unknown email category.", 400)
+    custom_recipient = db.query(DBCustomEmailRecipient).filter(DBCustomEmailRecipient.email == email.strip().lower()).first()
+    if not custom_recipient:
+        fail("No record of that email address ever being sent a custom campaign.", 404)
+    if category in ("product_updates", "all"):
+        custom_recipient.product_updates_suppressed = "0"
+    if category in ("marketing", "all"):
+        custom_recipient.marketing_suppressed = "0"
+    db.commit()
+    return ok({
+        "email": custom_recipient.email,
+        "productUpdatesSuppressed": custom_recipient.product_updates_suppressed == "1",
+        "marketingSuppressed": custom_recipient.marketing_suppressed == "1",
+    })
+
+
 @router.post("/api/admin/email-consent/{user_id}/resubscribe")
 def admin_resubscribe_guardian(user_id: str, category: str = "all", db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
     """Manually opts a guardian back into product-update and/or marketing
