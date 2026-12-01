@@ -325,6 +325,16 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
     border: `1px solid ${dark ? 'rgba(255,255,255,0.2)' : '#e2e8f0'}`,
     color: dark ? '#e2e8f0' : '#334155', cursor: 'pointer', fontSize: '0.95rem',
   }
+  // Filled with the topic's own color (instead of the plain white/outline
+  // the other two icon buttons use) and a bit bigger -- read-aloud is the
+  // one of these three worth a kid noticing at a glance, not just another
+  // small setting toggle.
+  const readAloudBtnStyle = {
+    ...iconBtnStyle,
+    width: 44, height: 44, fontSize: '1.2rem',
+    background: meta.color, border: 'none', color: '#fff',
+    boxShadow: `0 2px 10px ${meta.color}77`,
+  }
 
   return (
     <div style={{
@@ -347,7 +357,7 @@ export default function StoryReader({ module, onExit, onCompleted, previewMode =
               type="button"
               onClick={toggleReadAloud}
               title={!reading ? 'Read story aloud' : paused ? 'Resume reading' : 'Pause reading'}
-              style={iconBtnStyle}
+              style={readAloudBtnStyle}
             >
               {!reading ? '🔊' : paused ? '▶️' : '⏸'}
             </button>
