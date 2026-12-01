@@ -290,6 +290,7 @@ export const api = {
   adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
   adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl, customEmails) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl, customEmails }),
   adminResubscribeGuardian:(userId, category) => request('POST', `/api/admin/email-consent/${userId}/resubscribe?category=${category}`),
+  adminListCustomRecipients: () => request('GET', '/api/admin/email-consent/custom-recipients'),
   adminResubscribeCustomEmail: (email, category) => request('POST', `/api/admin/email-consent/custom-recipients/resubscribe?email=${encodeURIComponent(email)}&category=${category}`),
   adminListCampaigns:      ()           => request('GET', '/api/admin/email-consent/campaigns'),
   adminGetCampaign:        (id)         => request('GET', `/api/admin/email-consent/campaigns/${id}`),

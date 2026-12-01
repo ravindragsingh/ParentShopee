@@ -1177,6 +1177,28 @@ function consentCellContent(optedIn, unsubscribedAt, onResubscribe, busy) {
   return '—'
 }
 
+// Same idea as consentCellContent above, but for a DBCustomEmailRecipient
+// row -- these track "suppressed" (inverted sense) instead of "opted in",
+// and have no unsubscribed-at timestamp (nothing to show until there's a
+// reason to add one), so it's a simpler, separate helper rather than
+// overloading the guardian one with a different data shape.
+function customConsentCell(suppressed, onResubscribe, busy) {
+  if (!suppressed) return '✅'
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+      <span style={{ color: '#b45309', fontSize: '0.76rem', fontWeight: 600 }}>Unsubscribed</span>
+      <button
+        type="button"
+        onClick={onResubscribe}
+        disabled={busy}
+        style={{ background: 'none', border: 'none', color: '#0d9488', fontSize: '0.74rem', fontWeight: 700, cursor: busy ? 'default' : 'pointer', padding: 0, textDecoration: 'underline' }}
+      >
+        {busy ? 'Resubscribing…' : 'Resubscribe'}
+      </button>
+    </div>
+  )
+}
+
 // Primary guardians only -- the only accounts ever asked the two email-consent
 // questions at registration (see register_finalize/google_complete); kids,
 // co-guardians, and admins never appear here since they're never emailed
@@ -1232,25 +1254,35 @@ function EmailConsentPanel() {
   const [campaignDetailLoading, setCampaignDetailLoading] = useState(false)
   const [deletingCampaignId, setDeletingCampaignId] = useState(null)
 
-  const [customResubEmail, setCustomResubEmail] = useState('')
-  const [customResubCategory, setCustomResubCategory] = useState('all')
-  const [customResubBusy, setCustomResubBusy] = useState(false)
-  const [customResubError, setCustomResubError] = useState('')
-  const [customResubResult, setCustomResubResult] = useState('')
+  const [customRecipients, setCustomRecipients] = useState([])
+  const [customRecipientsLoading, setCustomRecipientsLoading] = useState(true)
+  const [customRecipientsError, setCustomRecipientsError] = useState('')
+  const [resubscribingCustomEmail, setResubscribingCustomEmail] = useState(null)
 
-  async function handleCustomResubscribe() {
-    const email = customResubEmail.trim()
-    if (!email) return
-    setCustomResubBusy(true)
-    setCustomResubError('')
-    setCustomResubResult('')
+  const loadCustomRecipients = useCallback(() => {
+    setCustomRecipientsLoading(true)
+    api.adminListCustomRecipients()
+      .then(setCustomRecipients)
+      .catch(err => setCustomRecipientsError(err.message))
+      .finally(() => setCustomRecipientsLoading(false))
+  }, [])
+
+  useEffect(() => { loadCustomRecipients() }, [loadCustomRecipients])
+
+  async function handleCustomResubscribe(email, category) {
+    setResubscribingCustomEmail(email)
+    setCustomRecipientsError('')
     try {
-      const result = await api.adminResubscribeCustomEmail(email, customResubCategory)
-      setCustomResubResult(`${result.email} is resubscribed (product updates: ${result.productUpdatesSuppressed ? 'still off' : 'on'}, marketing: ${result.marketingSuppressed ? 'still off' : 'on'}).`)
+      const result = await api.adminResubscribeCustomEmail(email, category)
+      setCustomRecipients(rs => rs.map(r => r.email === email ? {
+        ...r,
+        productUpdatesSuppressed: result.productUpdatesSuppressed,
+        marketingSuppressed: result.marketingSuppressed,
+      } : r))
     } catch (err) {
-      setCustomResubError(err.message)
+      setCustomRecipientsError(err.message)
     } finally {
-      setCustomResubBusy(false)
+      setResubscribingCustomEmail(null)
     }
   }
 
@@ -1366,6 +1398,7 @@ function EmailConsentPanel() {
       setImageUrl(null)
       setImageError('')
       loadCampaigns()
+      loadCustomRecipients()
     } catch (err) {
       setSendError(err.message)
       setConfirming(false)
@@ -1605,39 +1638,38 @@ function EmailConsentPanel() {
         )}
       </div>
 
-      <div style={{ marginBottom: 20, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '14px 16px' }}>
-        <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4, fontSize: '0.9rem' }}>Resubscribe a Custom Email</div>
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4, fontSize: '0.9rem' }}>Custom Email Recipients</div>
         <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginBottom: 10 }}>
-          For a hand-typed address with no account (one you sent to via "Also send to" above) that's since unsubscribed -- including an unintended unsubscribe from an email security scanner auto-opening the link in an email it received.
+          Hand-typed addresses sent to via "Also send to" above that don't belong to a registered guardian -- these have no account, so their subscribe/unsubscribe status lives here instead of in the guardian table below. "Unsubscribed" can include an unintended auto-unsubscribe from an email security scanner opening the link in an email it received, not just a real click.
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            value={customResubEmail}
-            onChange={e => { setCustomResubEmail(e.target.value); setCustomResubResult(''); setCustomResubError('') }}
-            placeholder="person@example.com"
-            style={{ flex: '1 1 220px', padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem', boxSizing: 'border-box' }}
-          />
-          <select
-            value={customResubCategory}
-            onChange={e => setCustomResubCategory(e.target.value)}
-            style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem' }}
-          >
-            <option value="all">Both categories</option>
-            <option value="product_updates">Product Updates only</option>
-            <option value="marketing">Marketing only</option>
-          </select>
-          <button
-            type="button"
-            onClick={handleCustomResubscribe}
-            disabled={customResubBusy || !customResubEmail.trim()}
-            className="btn btn-sm"
-            style={{ background: '#0d9488', color: '#fff', fontSize: '0.82rem' }}
-          >
-            {customResubBusy ? 'Resubscribing…' : 'Resubscribe'}
-          </button>
-        </div>
-        {customResubError && <div className="error-msg" style={{ marginTop: 8 }}>{customResubError}</div>}
-        {customResubResult && <div style={{ marginTop: 8, color: '#166534', fontSize: '0.82rem', fontWeight: 600 }}>{customResubResult}</div>}
+        {customRecipientsError && <div className="error-msg" style={{ marginBottom: 10 }}>{customRecipientsError}</div>}
+        {customRecipientsLoading ? (
+          <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Loading…</div>
+        ) : customRecipients.length === 0 ? (
+          <div className="empty-text">No custom emails sent to yet.</div>
+        ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff', borderRadius: 10, overflow: 'hidden', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc' }}>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>Email</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>First Sent</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Product Updates</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Marketing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customRecipients.map(r => (
+                <tr key={r.email} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{new Date(r.createdAt).toLocaleDateString()}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{customConsentCell(r.productUpdatesSuppressed, () => handleCustomResubscribe(r.email, 'product_updates'), resubscribingCustomEmail === r.email)}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{customConsentCell(r.marketingSuppressed, () => handleCustomResubscribe(r.email, 'marketing'), resubscribingCustomEmail === r.email)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>

@@ -175,6 +175,26 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
     ])
 
 
+@router.get("/api/admin/email-consent/custom-recipients")
+def admin_list_custom_recipients(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Every hand-typed customEmails address an admin has ever sent a
+    campaign to that didn't match a registered guardian (see
+    DBCustomEmailRecipient) -- this identity/suppression table exists
+    specifically because these addresses have no DBUser row to show
+    opt-in/unsubscribe status for otherwise, unlike admin_list_email_consent
+    above."""
+    recipients = db.query(DBCustomEmailRecipient).order_by(DBCustomEmailRecipient.created_at.desc()).all()
+    return ok([
+        {
+            "email": r.email,
+            "createdAt": r.created_at,
+            "productUpdatesSuppressed": r.product_updates_suppressed == "1",
+            "marketingSuppressed": r.marketing_suppressed == "1",
+        }
+        for r in recipients
+    ])
+
+
 @router.post("/api/admin/email-consent/custom-recipients/resubscribe")
 def admin_resubscribe_custom_email(email: str, category: str = "all", db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
     """Same idea as admin_resubscribe_guardian below, but for a hand-typed
