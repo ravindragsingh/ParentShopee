@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import Login, { ActivatePage, ResetPasswordPage, CoGuardianInvitePage, UnsubscribePage } from './components/Login.jsx'
+import LockScreen from './components/LockScreen.jsx'
 import ProfilePicker from './components/ProfilePicker.jsx'
 import GuardianDashboard from './components/GuardianDashboard.jsx'
 import KidDashboard from './components/KidDashboard.jsx'
@@ -60,11 +61,20 @@ function DashboardRoute() {
   return <div className="loading-text">Unknown role: {user.role}</div>
 }
 
+// Overlays LockScreen on top of whatever route is currently rendered,
+// rather than a route of its own -- an inactivity lock can happen on any
+// screen and has to cover it in place, not navigate away from it.
+function LockScreenGate() {
+  const { locked } = useAuth()
+  return locked ? <LockScreen /> : null
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <AppDownloadBanner />
+        <LockScreenGate />
         <Routes>
           <Route path="/"           element={<LoginRoute />} />
           <Route path="/blog"       element={<Blogs />} />
