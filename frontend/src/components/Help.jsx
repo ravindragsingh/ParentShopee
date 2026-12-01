@@ -114,6 +114,28 @@ function GuardianHelp() {
         <Tip emoji="📅" text="No birth month or year set for a child yet? They'll see a note asking you to set it — add it from the Kids tab so Future-Ready knows which version to show them." />
       </Section>
 
+      <Section icon="🎯" title="Quests">
+        <Tip emoji="🎯" text="Quests are hands-on activities — unlike Future-Ready's instant quiz, a kid tries the activity, writes a short note about it, and you review and approve it before points are paid out (same model as a chore)." />
+        <Tip emoji="⏳" text="A submitted quest log shows up as 'pending' with the kid's note — click '✅ Approve' to pay out the points, or 'Try again' to send it back for another attempt." />
+        <Tip emoji="🎚️" text="Just like Future-Ready, you control which Quest topics are visible per family (and even per child), with age bands and an optional points override per activity." />
+        <Tip emoji="↺" text="You can let a kid redo a quest activity they've already completed from the same review screen." />
+        <Tip emoji="⏱️" text="Some activities show an optional on-screen countdown timer for the kid — it's just a focus aid, not a requirement; they can log their activity any time, timer or not." />
+      </Section>
+
+      <Section icon="📖" title="Reading Log">
+        <Tip emoji="📖" text="Open the Reading Log tab to assign a book to a child — search by title/author, pick a result, choose the child, and set how many points finishing it is worth." />
+        <Tip emoji="✍️" text="Your kid logs a short note each day they read (and optionally what page they're on) to track progress — you don't need to do anything day-to-day." />
+        <Tip emoji="📬" text="When they mark a book complete, their summary lands in your Reading Log tab as 'pending approval' — review their daily entries and summary, then Approve to pay out the points, or send it back for more reading/logging." />
+        <Tip emoji="📊" text="Each kid gets a genre breakdown and a 7-day reading streak calendar, visible in both their own Reading Log tab and yours." />
+      </Section>
+
+      <Section icon="🌙" title="Bedtime & Moral Stories">
+        <Tip emoji="🌙" text="One section, two tabs: '🌙 Bedtime' is calm, illustrated stories for winding down — no quiz, just a flat point value for reading. '🤝 Moral Lessons' is a short story with a quiz after, same points-on-passing model as Future-Ready." />
+        <Tip emoji="🎚️" text="Both work exactly like Future-Ready for visibility — turn on the age band that fits your kid (and even narrow it to specific kids), and set how many points it earns." />
+        <Tip emoji="▶️" text="Preview any story yourself before turning it on, in either tab." />
+        <Tip emoji="🔁" text="Already read/completed by a kid? Use the ↺ next to their name to let them read or complete it again for a fresh payout." />
+      </Section>
+
       <Section icon="🎁" title="Award Bonus & Remove Points">
         <Tip emoji="🎁" text="On the Kids page, click 'Award Bonus' or 'Remove Points' on a child's card to adjust their balance for anything outside the chore list — good behaviour, extra effort, or a consequence." />
         <Tip emoji="✅" text="Use the quick-select buttons (5, 10, 15, 20, 50 pts) or type a custom amount." />
@@ -128,10 +150,12 @@ function GuardianHelp() {
       </Section>
 
       <Section icon="👨‍👩‍👧" title="Co-Guardian Management">
-        <Tip emoji="👨‍👩‍👧" text="Open the Admin Panel (☰ menu) to add a second guardian (partner, spouse, etc.) who shares full access to your family — children, chores, shop and wallets." />
-        <Tip emoji="➕" text="Enter their name, pick an avatar, and set a 6-digit PIN, then click 'Create Co-Guardian'. Share the PIN with them — they unlock their profile from the picker, same as your kids." />
-        <Tip emoji="🔑" text="Use '🔑 Change PIN' on their card any time you need to update it." />
-        <Tip emoji="🗑️" text="'Remove Co-Guardian' immediately revokes their access. Only one co-guardian per family is allowed." />
+        <Tip emoji="👨‍👩‍👧" text="Open the Admin Panel (☰ menu) to add a second guardian (partner, spouse, etc.) who shares full access to your family — children, chores, shop and wallets. Only one co-guardian per family is allowed." />
+        <Tip emoji="➕" text="'Add Directly' sets their name and a 6-digit PIN right now, on this device — good when you're both sitting together. They unlock their profile from the picker, same as your kids." />
+        <Tip emoji="📧" text="'Invite by Email' sends them a link to accept on their own phone — there, they set their own password or sign in with Google, so they can sign in independently on any device (including the native app), not just this one." />
+        <Tip emoji="🔁" text="A co-guardian already set up with just a PIN can upgrade themselves anytime — from their own Admin Panel's 'Co-Guardian Access' card, they can 'Set Up Email Sign-In' without losing anything or needing a new invite." />
+        <Tip emoji="🔑" text="Use '🔑 Change PIN' on their card any time you need to update it, or 'Resend Access' if they've lost their device." />
+        <Tip emoji="🗑️" text="'Remove Co-Guardian' immediately revokes their access." />
       </Section>
 
       <Section icon="🛡️" title="Admin Panel & Account">
@@ -141,6 +165,13 @@ function GuardianHelp() {
         <Tip emoji="🚪" text="Use 'Sign Out' in the Admin Panel — or the ☰ menu — to log out of the device completely. 'Switch Profile' only leaves your profile, keeping the family signed in." />
         <Tip emoji="💡" text="The 'Tip of the Day' card in the Admin Panel lets you turn the daily tip popup back on if you'd previously dismissed it with 'Don't show tips again'." />
         <Tip emoji="⚠️" text="The 'Delete Account' danger zone at the bottom of the Admin Panel permanently deletes your account. As the primary guardian, this deletes your entire family — every kid profile, your co-guardian, and all history. This cannot be undone." />
+      </Section>
+
+      <Section icon="🎁" title="Refer & Earn">
+        <Tip emoji="🔗" text="Open 'Refer & Earn' (☰ menu) for your own shareable code and invite link — generated automatically the first time you visit." />
+        <Tip emoji="📤" text="'Share the invite' opens your phone's native share sheet with a ready-written message, or just copy the link/code directly." />
+        <Tip emoji="✅" text="You're credited once — and only once — a referred signup activates their account (instantly for Google sign-up, or when they click their activation email link)." />
+        <Tip emoji="🎉" text="Once you have 10+ pending referral credits, 'Cash Out' pays out all of them at once as an Amazon gift card, localized to your currency. Fulfillment is manual — track it under 'My Tickets'." />
       </Section>
 
       <Section icon="📩" title="Contact & Support">
@@ -222,6 +253,26 @@ function KidHelp() {
         <Tip emoji="🔁" text="Already completed a lesson? Click 'Review' to read through it again any time — you just won't earn extra points for it." />
       </Section>
 
+      <Section icon="🎯" title="Quests">
+        <Tip emoji="🎯" text="Quests are hands-on activities to actually go try — not a quiz. Pick one, do it, then write a short note about what you did or noticed." />
+        <Tip emoji="⏱️" text="Some activities show an optional countdown timer to help you focus — you can skip it and log your activity whenever you're ready." />
+        <Tip emoji="⏳" text="Your note goes to your guardian for approval before the points land in your Wallet — same as a chore." />
+        <Tip emoji="🔁" text="If your guardian asks you to try again, you can resubmit a new note for the same activity." />
+      </Section>
+
+      <Section icon="📖" title="Reading Log">
+        <Tip emoji="🔍" text="Search for a book you're reading (or want to start) and begin your own Reading Log — or your guardian may assign one to you." />
+        <Tip emoji="✍️" text="Each day you read, log a quick note (and what page you're on, if you want) to track your progress." />
+        <Tip emoji="🏁" text="Finished the book? Mark it complete and write a short summary of what happened — that sends it to your guardian for approval and points." />
+        <Tip emoji="🔥" text="Check your genre breakdown and reading streak calendar right on the Reading Log tab to see your progress." />
+      </Section>
+
+      <Section icon="🌙" title="Bedtime & Moral Stories">
+        <Tip emoji="🌙" text="'Bedtime' stories are calm, cozy reads for winding down — no quiz, just read through and you're done." />
+        <Tip emoji="🤝" text="'Moral Lessons' stories teach a lesson, with a few simple questions after — pass them to earn points." />
+        <Tip emoji="🔊" text="Tap the speaker icon to have any story read aloud to you, change the text size with 'Aa', or switch to a dark, cozy look with the moon button." />
+      </Section>
+
       <Section icon="💰" title="Your Wallet">
         <Tip emoji="💰" text="The Wallet tab shows your current point balance and the last 15 transactions." />
         <Tip emoji="🟢" text="Green entries are points you earned from completing chores." />
@@ -278,8 +329,12 @@ export const LOGIN_HELP_CARDS = [
   { icon: '🎁', title: 'Award Bonus & Remove Points', text: "Guardians can award or deduct points any time — not just for completing chores — with a short message explaining why, saved right into the child's wallet history." },
   { icon: '🛍️', title: 'Spend in Shop', text: 'Kids redeem their points for rewards the guardian has set up — screen time, picking dinner, and more.' },
   { icon: '🚀', title: 'Future-Ready Lessons', text: 'Short, interactive lessons on investing, AI, entrepreneurship, communication, and more — automatically matched to each child\'s age, with points for passing the quiz.' },
+  { icon: '🎯', title: 'Quests', text: "Hands-on activities, not a quiz — kids try something, write a short note about it, and a guardian reviews and approves it before points are paid out, same as a chore." },
+  { icon: '📖', title: 'Reading Log', text: "Assign a book or let kids pick their own, log daily reading progress, and earn points when a guardian approves their finished-book summary — with a genre breakdown and reading streak for every child." },
+  { icon: '🌙', title: 'Bedtime & Moral Stories', text: "Two kinds of stories in one place: calm, illustrated bedtime reads with no quiz, and short moral-lesson stories with a few simple questions after." },
   { icon: '💬', title: 'Stay Connected', text: 'Guardians and kids can message each other inside the app.' },
-  { icon: '👪', title: 'Add a Co-Guardian — Two Ways', text: "From the Admin Panel, either set up your co-parent's profile yourself on this device, or invite them by email so they set up their own name and PIN from their own phone. If they ever lose that device, you can resend access without starting over." },
+  { icon: '👪', title: 'Add a Co-Guardian — Two Ways', text: "From the Admin Panel, either set up your co-parent's profile yourself on this device with just a PIN, or invite them by email so they set their own password (or sign in with Google) and use the app independently on any device. If they ever lose that device, you can resend access without starting over." },
+  { icon: '🎁', title: 'Refer & Earn', text: "Share your personal invite link or code. Once a referred signup activates, you earn a credit — cash out once you've built up 10, as an Amazon gift card." },
   { icon: '🧭', title: 'Guided Tour', text: "New guardians get an optional, step-by-step walkthrough of the app the first time they log in — spotlighting exactly where to add a child, invite a co-parent, and add a chore. Replay it anytime from the Admin Panel." },
 ]
 

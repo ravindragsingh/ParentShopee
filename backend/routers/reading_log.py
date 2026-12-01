@@ -51,7 +51,7 @@ def search_books(q: str, user: DBUser = Depends(require_auth)):
         "fields": "key,title,author_name,cover_i,first_publish_year,number_of_pages_median,subject",
     })
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "RewardUrKids/1.0 (contact: rewardurkids@gmail.com)"})
+        req = urllib.request.Request(url, headers={"User-Agent": "RewardUrKids/1.0 (contact: info@rewardurkids.com)"})
         with urllib.request.urlopen(req, timeout=5, context=_SSL_CONTEXT) as resp:
             data = json.loads(resp.read().decode())
     except Exception:

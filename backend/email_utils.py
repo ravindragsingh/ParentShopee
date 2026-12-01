@@ -6,8 +6,8 @@ from email.mime.text import MIMEText
 from html import escape
 
 from config import (
-    ACTIVATION_TOKEN_TTL_HOURS, COGUARDIAN_INVITE_TTL_HOURS, CONTACT_EMAIL, EMAIL_FROM, FRONTEND_URL,
-    SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER,
+    ACTIVATION_TOKEN_TTL_HOURS, COGUARDIAN_INVITE_TTL_HOURS, COMPANY_MAILING_ADDRESS, CONTACT_EMAIL, EMAIL_FROM,
+    FRONTEND_URL, SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER,
 )
 from models import DBSupportTicket, DBUser
 
@@ -30,6 +30,43 @@ def _strip_ticket_markup(text: str) -> str:
     text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
     text = re.sub(r'==(.+?)==', r'[\1]', text)
     return text
+
+
+def build_marketing_footer(unsubscribe_token: str, category: str) -> tuple[str, str]:
+    """Shared footer for any future product-update or marketing email --
+    not used by the transactional emails elsewhere in this file (activation,
+    password reset, support tickets, etc.), which don't need it. `category`
+    must be "product_updates" or "marketing" and must match whichever opt-in
+    column was checked before deciding to send this email at all, so the
+    unsubscribe link only ever revokes the specific consent this email relied
+    on. Returns (plain_text_footer, html_footer); a sender should refuse to
+    go out if COMPANY_MAILING_ADDRESS is blank, since that's a CAN-SPAM
+    requirement, not optional.
+
+    `unsubscribe_token` is None for a recipient with no account to tie a
+    link to (an admin can send a campaign to a hand-typed email that isn't
+    a registered user at all -- see routers/admin.admin_send_bulk_email) --
+    CAN-SPAM still requires a working opt-out for every commercial email
+    regardless, so that case falls back to a mailto: request instead of a
+    broken or no-op unsubscribe link."""
+    if unsubscribe_token:
+        unsubscribe_url = f"{FRONTEND_URL}/unsubscribe?token={unsubscribe_token}&category={category}"
+        unsubscribe_plain = f"Don't want these emails? Unsubscribe: {unsubscribe_url}"
+        unsubscribe_html = f"Don't want these emails? <a href=\"{unsubscribe_url}\">Unsubscribe</a>"
+    else:
+        unsubscribe_plain = f"Don't want these emails? Reply to this email or write to {CONTACT_EMAIL} to opt out."
+        unsubscribe_html = (
+            f"Don't want these emails? Reply to this email or write to "
+            f"<a href=\"mailto:{CONTACT_EMAIL}\">{CONTACT_EMAIL}</a> to opt out."
+        )
+    plain = f"\n--\n{COMPANY_MAILING_ADDRESS}\n{unsubscribe_plain}\n"
+    html = (
+        f"<p style=\"color:#94a3b8;font-size:0.78rem;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px;\">"
+        f"{escape(COMPANY_MAILING_ADDRESS)}<br>"
+        f"{unsubscribe_html}"
+        f"</p>"
+    )
+    return plain, html
 
 
 def send_email(to_addr: str, subject: str, body_text: str) -> bool:
@@ -208,6 +245,68 @@ def send_admin_message_email(target_name: str, subject: str, message: str, to_ad
         return True
     except Exception as exc:
         print(f"[email] admin message send failed: {exc}")
+        return False
+
+
+def send_marketing_email(
+    to_email: str, to_name: str, subject: str, message: str, category: str,
+    image_url: str = None, unsubscribe_token: str = None,
+) -> bool:
+    """A product-update or marketing email. Normally sent only to a
+    guardian who's opted into `category` -- the caller
+    (routers/admin.admin_send_bulk_email) is responsible for filtering the
+    recipient list by that opt-in column before calling this one-at-a-time.
+    `unsubscribe_token` is that guardian's own, so the link only ever
+    revokes the specific consent this email relied on -- but an admin can
+    also send to a hand-typed email with no matching account at all, in
+    which case there's no token and build_marketing_footer falls back to a
+    generic opt-out instead. Unlike every other email in this file, this
+    always appends that footer + mailing address, since it's the one type
+    those exist for.
+
+    `image_url` is optional -- an admin can attach one banner image per send
+    (uploaded via admin_content's upload-image endpoint, already an absolute
+    URL under API_BASE_URL by the time it gets here). Embedded as a plain
+    hosted <img>, not an inline cid attachment: one URL shared by every
+    recipient instead of re-encoding the same bytes into every single email,
+    and it degrades the normal, expected way (blocked-by-default images,
+    alt text) rather than needing anything special from the mail client."""
+    plain_footer, html_footer = build_marketing_footer(unsubscribe_token, category)
+    full_subject = f"[Reward Ur Kids] {subject}"
+    image_plain = f"{image_url}\n\n" if image_url else ""
+    image_html = (
+        f"<img src=\"{escape(image_url)}\" alt=\"\" style=\"max-width:100%;border-radius:8px;margin-bottom:16px;display:block;\">"
+        if image_url else ""
+    )
+    plain_body = (
+        f"Hi {to_name},\n\n"
+        f"{image_plain}"
+        f"{_strip_ticket_markup(message)}\n"
+        f"{plain_footer}"
+    )
+    html_body = (
+        f"<p>Hi {escape(to_name)},</p>"
+        f"{image_html}"
+        f"<div style=\"white-space:pre-wrap;\">{_render_ticket_markup_html(message)}</div>"
+        f"{html_footer}"
+    )
+    if not SMTP_USER or not SMTP_PASSWORD:
+        print(f"[email — not configured] To: {to_email}\nSubject: {full_subject}\n{plain_body}")
+        return True
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["From"] = EMAIL_FROM
+        msg["To"] = to_email
+        msg["Subject"] = full_subject
+        msg.attach(MIMEText(plain_body, "plain"))
+        msg.attach(MIMEText(html_body, "html"))
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.starttls()
+            srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+        return True
+    except Exception as exc:
+        print(f"[email] marketing email send failed ({to_email}): {exc}")
         return False
 
 

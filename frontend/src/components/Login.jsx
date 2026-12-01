@@ -107,7 +107,7 @@ export function LegalAgreementSections() {
       </Section>
 
       <Section title="11. Contact">
-        If you have questions about this agreement, please use the Contact Us feature within the app after logging in, or email us directly at rewardurkids@gmail.com.
+        If you have questions about this agreement, please use the Contact Us feature within the app after logging in, or email us directly at info@rewardurkids.com.
       </Section>
     </>
   )
@@ -170,6 +170,44 @@ function Section({ title, children }) {
   )
 }
 
+// A plain opt-in checkbox for an email-consent choice -- deliberately separate
+// from the User Agreement checkbox (legal acceptance of terms) and from each
+// other (product-update consent and marketing consent are tracked and
+// revocable independently -- see DBUser.product_updates_opt_in/marketing_opt_in).
+// Never pre-checked: both start false, same as the User Agreement checkbox,
+// since an opt-in that's already ticked isn't really an opt-in.
+function ConsentCheckbox({ checked, onChange, label }) {
+  return (
+    <div
+      style={{
+        display: 'flex', alignItems: 'flex-start', gap: 10,
+        background: checked ? '#f0fdfa' : '#fafafa',
+        border: `1.5px solid ${checked ? '#2dd4bf' : '#e2e8f0'}`,
+        borderRadius: 10, padding: '10px 14px', marginBottom: 10,
+        transition: 'all 0.2s', cursor: 'pointer',
+      }}
+      onClick={() => onChange(!checked)}
+    >
+      <div
+        role="checkbox"
+        aria-checked={checked}
+        tabIndex={0}
+        onKeyDown={e => (e.key === ' ' || e.key === 'Enter') && onChange(!checked)}
+        style={{
+          flexShrink: 0, width: 20, height: 20, borderRadius: 5, marginTop: 1,
+          border: `2px solid ${checked ? '#0d9488' : '#cbd5e1'}`,
+          background: checked ? '#0d9488' : '#fff',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          transition: 'all 0.15s',
+        }}
+      >
+        {checked && <span style={{ color: '#fff', fontSize: '0.7rem', fontWeight: 900, lineHeight: 1 }}>✓</span>}
+      </div>
+      <div style={{ fontSize: '0.83rem', color: '#334155', lineHeight: 1.5, userSelect: 'none' }}>{label}</div>
+    </div>
+  )
+}
+
 // ── Register form ─────────────────────────────────────────────────────────────
 
 function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
@@ -178,6 +216,8 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
   // someone who got a code verbally (not via the link) can type it in by hand.
   const [form, setForm] = useState({ name: '', email: '', username: '', password: '', confirmPassword: '', dateOfBirth: '', gender: '', referralCode: referralCodeFromLink })
   const [agreed, setAgreed] = useState(false)
+  const [productUpdatesOptIn, setProductUpdatesOptIn] = useState(false)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [showAgreement, setShowAgreement] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -234,6 +274,8 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
         gender: form.gender,
         username: form.username.trim(),
         referralCode: form.referralCode.trim() || undefined,
+        productUpdatesOptIn,
+        marketingOptIn,
       })
       setRegistered({ email: data.email, message: data.message })
     } catch (err) {
@@ -349,7 +391,18 @@ function RegisterForm({ onBack, referralCode: referralCodeFromLink = '' }) {
           </div>
         </div>
 
-        <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ opacity: !agreed ? 0.55 : 1 }}>
+        <ConsentCheckbox
+          checked={productUpdatesOptIn}
+          onChange={setProductUpdatesOptIn}
+          label="Send me occasional emails about how to get the most out of the app and new features as they launch."
+        />
+        <ConsentCheckbox
+          checked={marketingOptIn}
+          onChange={setMarketingOptIn}
+          label="Send me marketing emails about Reward Ur Kids."
+        />
+
+        <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ opacity: !agreed ? 0.55 : 1, marginTop: 6 }}>
           {loading ? 'Creating account...' : 'Create Account'}
         </button>
       </form>
@@ -566,6 +619,8 @@ function GoogleSignInButton({ referralCode }) {
   const [dateOfBirth, setDateOfBirth] = useState('')
   const [gender, setGender] = useState('')
   const [agreed, setAgreed] = useState(false)
+  const [productUpdatesOptIn, setProductUpdatesOptIn] = useState(false)
+  const [marketingOptIn, setMarketingOptIn] = useState(false)
   const [showAgreement, setShowAgreement] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -665,7 +720,7 @@ function GoogleSignInButton({ referralCode }) {
         // Native Google Sign-In: `credential` is the raw Google ID token
         // handleIdToken stashed above, not a Firebase one -- verified
         // server-side the same way the original sign-in attempt was.
-        data = await api.googleComplete(needsProfile.credential, dateOfBirth, gender)
+        data = await api.googleComplete(needsProfile.credential, dateOfBirth, gender, productUpdatesOptIn, marketingOptIn)
       } else {
         // Web: auth.currentUser is already the Google-signed-in user from
         // the popup step -- re-fetch a fresh token rather than reusing the
@@ -677,6 +732,8 @@ function GoogleSignInButton({ referralCode }) {
           dateOfBirth,
           gender,
           referralCode: referralCode || undefined,
+          productUpdatesOptIn,
+          marketingOptIn,
         })
       }
       login(data.user, data.token)
@@ -753,7 +810,18 @@ function GoogleSignInButton({ referralCode }) {
             </div>
           </div>
 
-          <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ marginTop: 10, opacity: !agreed ? 0.55 : 1 }}>
+          <ConsentCheckbox
+            checked={productUpdatesOptIn}
+            onChange={setProductUpdatesOptIn}
+            label="Send me occasional emails about how to get the most out of the app and new features as they launch."
+          />
+          <ConsentCheckbox
+            checked={marketingOptIn}
+            onChange={setMarketingOptIn}
+            label="Send me marketing emails about Reward Ur Kids."
+          />
+
+          <button type="submit" className="login-btn" disabled={loading || !agreed} style={{ marginTop: 6, opacity: !agreed ? 0.55 : 1 }}>
             {loading ? 'Finishing up...' : 'Finish creating account'}
           </button>
         </form>
@@ -819,11 +887,9 @@ function LoginForm({ onRegister, referralCode }) {
   const [loading, setLoading] = useState(false)
   const [showActivationModal, setShowActivationModal] = useState(false)
   const [sessionExpired] = useState(() => localStorage.getItem('session_expired') === '1')
-  const [loggedOutInactivity] = useState(() => localStorage.getItem('logged_out_inactivity') === '1')
 
   useEffect(() => {
     localStorage.removeItem('session_expired')
-    localStorage.removeItem('logged_out_inactivity')
   }, [])
 
   useEffect(() => {
@@ -885,13 +951,6 @@ function LoginForm({ onRegister, referralCode }) {
         <div style={{ background: '#fef3c7', border: '1px solid #fbbf24', borderRadius: 8, padding: '10px 14px', marginBottom: 14, fontSize: '0.85rem', color: '#92400e', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
           <span>⚠️</span>
           <span>Your session expired. Please sign in again.</span>
-        </div>
-      )}
-
-      {loggedOutInactivity && (
-        <div style={{ background: '#fef3c7', border: '1px solid #fbbf24', borderRadius: 8, padding: '10px 14px', marginBottom: 14, fontSize: '0.85rem', color: '#92400e', display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-          <span>⏱️</span>
-          <span>You were signed out after 30 minutes of inactivity. Please sign in again.</span>
         </div>
       )}
 
@@ -1157,6 +1216,115 @@ export function ActivatePage() {
               <p className="login-subtitle">{message}</p>
               <button className="login-btn" onClick={() => navigate('/')}>
                 Go to Sign In <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Unsubscribe page (/unsubscribe?token=...&category=product_updates|marketing|all) ──
+// Linked from the footer of any future product-update/marketing email (see
+// email_utils.build_marketing_footer) -- works with no login, same one-click
+// pattern as ActivatePage above.
+
+const _UNSUBSCRIBE_CATEGORY_LABELS = {
+  product_updates: 'how-to-use-the-app and new-feature emails',
+  marketing: 'marketing emails',
+  all: 'product-update and marketing emails',
+}
+
+export function UnsubscribePage() {
+  const navigate = useNavigate()
+  // loading (checking the link) -> confirm (valid, waiting on the button)
+  // -> submitting (actually unsubscribing) -> success | error. The GET
+  // check never unsubscribes anyone by itself -- email security scanners
+  // routinely pre-fetch every link in an incoming email (including this
+  // one) to check for phishing, and a link that unsubscribed on page load
+  // would get silently triggered by that prefetch, not by the person it
+  // was addressed to. Only clicking the button below actually does
+  // anything (see api.unsubscribeFromEmails, a POST).
+  const [status, setStatus] = useState('loading')
+  const [message, setMessage] = useState('')
+  const requested = useRef(false)
+  const tokenRef = useRef(null)
+  const categoryRef = useRef('all')
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const token = params.get('token')
+    const category = params.get('category') || 'all'
+    tokenRef.current = token
+    categoryRef.current = category
+    if (!token) {
+      setStatus('error')
+      setMessage('This unsubscribe link is missing its token.')
+      return
+    }
+    if (requested.current) return
+    requested.current = true
+    api.checkUnsubscribeLink(token, category)
+      .then(() => setStatus('confirm'))
+      .catch(err => {
+        setStatus('error')
+        setMessage(err.message)
+      })
+  }, [])
+
+  function handleConfirm() {
+    setStatus('submitting')
+    api.unsubscribeFromEmails(tokenRef.current, categoryRef.current)
+      .then(data => {
+        setStatus('success')
+        setMessage(data.message)
+      })
+      .catch(err => {
+        setStatus('error')
+        setMessage(err.message)
+      })
+  }
+
+  const categoryLabel = _UNSUBSCRIBE_CATEGORY_LABELS[categoryRef.current] || _UNSUBSCRIBE_CATEGORY_LABELS.all
+
+  return (
+    <div className="login-wrapper" style={{ flexDirection: 'column', gap: 0, padding: '24px 16px' }}>
+      <div className="login-shell">
+        <div className="login-card" style={{ textAlign: 'center' }}>
+          {status === 'loading' && (
+            <p style={{ fontSize: '0.95rem', color: '#64748b' }}>Checking your link…</p>
+          )}
+          {status === 'confirm' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>✉️</div>
+              <h1 className="login-title">Unsubscribe?</h1>
+              <p className="login-subtitle">You're about to stop receiving {categoryLabel}.</p>
+              <button className="login-btn" onClick={handleConfirm}>
+                Yes, unsubscribe me
+              </button>
+            </>
+          )}
+          {status === 'submitting' && (
+            <p style={{ fontSize: '0.95rem', color: '#64748b' }}>Updating your email preferences…</p>
+          )}
+          {status === 'success' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>✅</div>
+              <h1 className="login-title">Unsubscribed</h1>
+              <p className="login-subtitle">{message}</p>
+              <button className="login-btn" onClick={() => navigate('/')}>
+                Go to Reward Ur Kids <span aria-hidden="true">→</span>
+              </button>
+            </>
+          )}
+          {status === 'error' && (
+            <>
+              <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>⚠️</div>
+              <h1 className="login-title">Couldn't Unsubscribe</h1>
+              <p className="login-subtitle">{message}</p>
+              <button className="login-btn" onClick={() => navigate('/')}>
+                Go to Reward Ur Kids <span aria-hidden="true">→</span>
               </button>
             </>
           )}
@@ -1985,7 +2153,7 @@ export default function Login() {
               {' · '}
               <button onClick={() => setShowLegal(true)}>Terms of Use</button>
               {' · '}
-              <button onClick={() => { window.location.href = 'mailto:rewardurkids@gmail.com' }}>Contact Us</button>
+              <button onClick={() => { window.location.href = 'mailto:info@rewardurkids.com' }}>Contact Us</button>
               {' · '}
               <button onClick={() => setShowHelp(true)}>Help</button>
               {' · '}

@@ -1,16 +1,19 @@
 from datetime import date
+from pathlib import Path
 from uuid import uuid4
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from config import EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS
+from config import (
+    API_BASE_URL, COMPANY_MAILING_ADDRESS, EMAIL_RE, FRONTEND_URL, LIMIT_EXTRA_CHORES, LIMIT_EXTRA_SHOP_ITEMS,
+)
 from content_filter import check_content
 from database import get_db
 from deps import require_full_admin
-from email_utils import send_reset_email, send_ticket_reply_email
+from email_utils import send_marketing_email, send_reset_email, send_ticket_reply_email
 from firebase_app import get_firebase_app
 from helpers import (
     chore_dict, delete_family, delete_kid, delete_lone_user, effective_add_limit, generate_inert_credentials,
@@ -18,14 +21,15 @@ from helpers import (
     purchase_dict, referral_payout_dict, safe_user, shop_dict, ticket_dict,
 )
 from models import (
-    DBChore, DBLearningCompletion, DBLearningModule, DBQuestLog, DBReadingLog, DBReadingLogEntry,
-    DBRecurringTemplate, DBReferralPayout, DBShopItem, DBShopPurchase, DBSupportTicket, DBSupportTicketReply,
-    DBTransaction, DBUser, DBWallet,
+    DBChore, DBCustomEmailRecipient, DBEmailCampaign, DBLearningCompletion, DBLearningModule, DBQuestLog,
+    DBReadingLog, DBReadingLogEntry, DBRecurringTemplate, DBReferralPayout, DBShopItem, DBShopPurchase,
+    DBSupportTicket, DBSupportTicketReply, DBTransaction, DBUser, DBWallet,
 )
 from responses import fail, ok
 from schemas import (
-    AddKidBody, AdminChoreUpdate, AdminContentAdminCreate, AdminContentAdminUpdate, AdminLimitsUpdate,
-    AdminMessageUserBody, AdminUserUpdate, CoGuardianBody, ReferralPayoutActionBody, TicketReplyBody, WalletAdjustBody,
+    AddKidBody, AdminBulkEmailBody, AdminChoreUpdate, AdminContentAdminCreate, AdminContentAdminUpdate,
+    AdminLimitsUpdate, AdminMessageUserBody, AdminUserUpdate, CoGuardianBody, ReferralPayoutActionBody,
+    TicketReplyBody, WalletAdjustBody,
 )
 from security import check_pin_complexity
 
@@ -141,6 +145,288 @@ def admin_list_families(db: Session = Depends(get_db), user: DBUser = Depends(re
         })
 
     return ok(result)
+
+
+@router.get("/api/admin/email-consent")
+def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Who has consented to product-update and/or marketing emails, and who
+    hasn't -- both primary guardians and co-guardians (role="guardian"
+    either way), since a co-guardian with their own email on file is just
+    as reachable as the primary guardian. Kids and admins are never
+    included here and are never emailed either kind."""
+    guardians = db.query(DBUser).filter(DBUser.role == "guardian").order_by(DBUser.created_at.desc()).all()
+    return ok([
+        {
+            "id": g.id,
+            "name": g.name,
+            "email": g.email,
+            "username": g.username,
+            "createdAt": g.created_at,
+            "type": "Co-Guardian" if g.co_guardian_of else "Primary Guardian",
+            "productUpdatesOptIn": g.product_updates_opt_in == "1",
+            "marketingOptIn": g.marketing_opt_in == "1",
+            # NULL means either still opted in or never opted in at all --
+            # only meaningful (and only ever shown) when the opt-in above
+            # is false; see models.DBUser's own comment on these two.
+            "productUpdatesUnsubscribedAt": g.product_updates_unsubscribed_at,
+            "marketingUnsubscribedAt": g.marketing_unsubscribed_at,
+        }
+        for g in guardians
+    ])
+
+
+@router.get("/api/admin/email-consent/custom-recipients")
+def admin_list_custom_recipients(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Every hand-typed customEmails address an admin has ever sent a
+    campaign to that didn't match a registered guardian (see
+    DBCustomEmailRecipient) -- this identity/suppression table exists
+    specifically because these addresses have no DBUser row to show
+    opt-in/unsubscribe status for otherwise, unlike admin_list_email_consent
+    above."""
+    recipients = db.query(DBCustomEmailRecipient).order_by(DBCustomEmailRecipient.created_at.desc()).all()
+    return ok([
+        {
+            "email": r.email,
+            "createdAt": r.created_at,
+            "productUpdatesSuppressed": r.product_updates_suppressed == "1",
+            "marketingSuppressed": r.marketing_suppressed == "1",
+        }
+        for r in recipients
+    ])
+
+
+@router.post("/api/admin/email-consent/custom-recipients/resubscribe")
+def admin_resubscribe_custom_email(email: str, category: str = "all", db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Same idea as admin_resubscribe_guardian below, but for a hand-typed
+    customEmails address with no DBUser account at all (see
+    DBCustomEmailRecipient) -- these can get suppressed the same way a
+    registered guardian can (an explicit unsubscribe click, or an email
+    security scanner auto-prefetching the unsubscribe link in an email it
+    received, which looks identical on this end). There's no listing UI
+    for this table the way there is for guardians, so the admin enters the
+    exact address to look up directly rather than picking from a list.
+    Declared ahead of /{user_id}/resubscribe below -- FastAPI matches
+    routes in declaration order, and "custom-recipients" would otherwise
+    get swallowed by that route's {user_id} path parameter."""
+    if category not in ("product_updates", "marketing", "all"):
+        fail("Unknown email category.", 400)
+    custom_recipient = db.query(DBCustomEmailRecipient).filter(DBCustomEmailRecipient.email == email.strip().lower()).first()
+    if not custom_recipient:
+        fail("No record of that email address ever being sent a custom campaign.", 404)
+    if category in ("product_updates", "all"):
+        custom_recipient.product_updates_suppressed = "0"
+    if category in ("marketing", "all"):
+        custom_recipient.marketing_suppressed = "0"
+    db.commit()
+    return ok({
+        "email": custom_recipient.email,
+        "productUpdatesSuppressed": custom_recipient.product_updates_suppressed == "1",
+        "marketingSuppressed": custom_recipient.marketing_suppressed == "1",
+    })
+
+
+@router.post("/api/admin/email-consent/{user_id}/resubscribe")
+def admin_resubscribe_guardian(user_id: str, category: str = "all", db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Manually opts a guardian back into product-update and/or marketing
+    emails after they'd unsubscribed -- there's no in-app self-service way
+    to undo an unsubscribe link (CAN-SPAM doesn't require one), so this is
+    the only path back in, and it's a deliberate admin action, never
+    automatic. Clears the matching *_unsubscribed_at timestamp too, since a
+    currently-opted-in guardian showing "Unsubscribed" would be stale/wrong
+    (see models.DBUser's own comment on those two columns)."""
+    if category not in ("product_updates", "marketing", "all"):
+        fail("Unknown email category.", 400)
+    target = db.query(DBUser).filter(DBUser.id == user_id, DBUser.role == "guardian").first()
+    if not target:
+        fail("Guardian not found", 404)
+    if category in ("product_updates", "all"):
+        target.product_updates_opt_in = "1"
+        target.product_updates_unsubscribed_at = None
+    if category in ("marketing", "all"):
+        target.marketing_opt_in = "1"
+        target.marketing_unsubscribed_at = None
+    db.commit()
+    return ok({
+        "productUpdatesOptIn": target.product_updates_opt_in == "1",
+        "marketingOptIn": target.marketing_opt_in == "1",
+    })
+
+
+# Same 2 MB cap ContactUs's screenshot upload already uses (frontend's
+# MAX_SCREENSHOT_MB) -- plenty for a banner image, small enough that a
+# clumsy upload can't balloon the email or the disk.
+_MAX_MARKETING_IMAGE_BYTES = 2 * 1024 * 1024
+_MARKETING_IMAGE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+_MARKETING_IMAGE_DIR = Path(__file__).resolve().parent.parent / "static" / "marketing_images"
+
+
+@router.post("/api/admin/email-consent/upload-image")
+async def admin_upload_marketing_image(file: UploadFile = File(...), user: DBUser = Depends(require_full_admin)):
+    """One image an admin can attach to a bulk marketing/product-update
+    email (see admin_send_bulk_email below) -- saved once under backend's
+    existing /static mount (see main.py) and reused via its URL for every
+    recipient, rather than re-encoding the same bytes into each email.
+    Returns an ABSOLUTE url (API_BASE_URL + the static path) since this is
+    meant to be embedded in an email opened on a recipient's own device, not
+    fetched by this app's own frontend."""
+    ext = _MARKETING_IMAGE_TYPES.get(file.content_type)
+    if not ext:
+        fail("Image must be PNG, JPG, GIF, or WEBP.", 400)
+    data = await file.read()
+    if len(data) > _MAX_MARKETING_IMAGE_BYTES:
+        fail(f"Image must be under {_MAX_MARKETING_IMAGE_BYTES // (1024 * 1024)} MB.", 400)
+
+    _MARKETING_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{uuid4().hex}{ext}"
+    (_MARKETING_IMAGE_DIR / filename).write_bytes(data)
+    return ok({"imageUrl": f"{API_BASE_URL}/static/marketing_images/{filename}"})
+
+
+@router.post("/api/admin/email-consent/send")
+def admin_send_bulk_email(
+    body: AdminBulkEmailBody, background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin),
+):
+    """Sends subject/message to every guardian (primary or co-guardian)
+    currently opted into body.category, PLUS any address in
+    body.customEmails. body.recipientIds, if given, can only narrow that
+    opted-in set further (the admin unchecked someone in the compose UI),
+    never expand it -- checked fresh here, not against whatever list the
+    admin was looking at when they clicked send, so a last-second
+    unsubscribe is still honored. customEmails is the one deliberate
+    exception to that opt-in-only rule: an admin can type in literally any
+    address and this sends to it regardless of opt-in status or whether it
+    belongs to a registered user at all (the admin's own test inbox, a
+    prospect, anyone) -- explicit, one send at a time, not a loophole
+    anywhere else in this flow. A custom email that happens to match an
+    existing user's gets that user's real name and a working unsubscribe
+    link; one that doesn't gets a generic greeting and a mailto-based
+    opt-out instead (see email_utils.build_marketing_footer). Refuses
+    outright if COMPANY_MAILING_ADDRESS isn't set, since every send needs
+    it in the footer. Actual sends happen in the background so this
+    responds immediately regardless of list size."""
+    if body.category not in ("product_updates", "marketing"):
+        fail("Unknown email category.", 400)
+    if not body.subject.strip() or not body.message.strip():
+        fail("Subject and message are required.")
+    if not COMPANY_MAILING_ADDRESS:
+        fail("Set COMPANY_MAILING_ADDRESS before sending any marketing/product-update email.", 400)
+
+    opt_in_column = DBUser.product_updates_opt_in if body.category == "product_updates" else DBUser.marketing_opt_in
+    query = db.query(DBUser).filter(
+        DBUser.role == "guardian",
+        opt_in_column == "1",
+        DBUser.email.isnot(None),
+    )
+    if body.recipientIds is not None:
+        query = query.filter(DBUser.id.in_(body.recipientIds))
+    recipients = query.all()
+
+    custom_emails = []
+    for raw in (body.customEmails or []):
+        addr = raw.strip()
+        if not addr:
+            continue
+        if not EMAIL_RE.match(addr):
+            fail(f'"{addr}" doesn\'t look like a valid email address.', 400)
+        custom_emails.append(addr)
+
+    if not recipients and not custom_emails:
+        fail("No guardians are currently opted into that category, and no custom email was given.", 400)
+
+    subject, message = body.subject.strip(), body.message.strip()
+    sent_emails_lower = set()
+    recipient_emails = []
+    for recipient in recipients:
+        sent_emails_lower.add(recipient.email.lower())
+        recipient_emails.append(recipient.email)
+        background_tasks.add_task(
+            send_marketing_email, recipient.email, recipient.name, subject, message,
+            body.category, body.imageUrl, recipient.unsubscribe_token,
+        )
+
+    for addr in custom_emails:
+        if addr.lower() in sent_emails_lower:
+            continue  # already getting it via the opted-in list above
+        sent_emails_lower.add(addr.lower())
+        matching_user = db.query(DBUser).filter(func.lower(DBUser.email) == addr.lower()).first()
+        if matching_user:
+            to_name, unsubscribe_token = matching_user.name, matching_user.unsubscribe_token
+        else:
+            # No account to pull a real unsubscribe token/opt-in columns
+            # from -- get-or-create a standing identity row for this exact
+            # address so it has a stable, working unsubscribe link (not
+            # just a "reply to opt out" request), and so a later send to
+            # the same address honors an opt-out from an earlier one.
+            custom_recipient = db.query(DBCustomEmailRecipient).filter(DBCustomEmailRecipient.email == addr.lower()).first()
+            if not custom_recipient:
+                custom_recipient = DBCustomEmailRecipient(
+                    email=addr.lower(), unsubscribe_token=str(uuid4()), created_at=now(),
+                )
+                db.add(custom_recipient)
+                db.commit()
+            is_suppressed = (
+                custom_recipient.product_updates_suppressed if body.category == "product_updates"
+                else custom_recipient.marketing_suppressed
+            ) == "1"
+            if is_suppressed:
+                continue  # this address unsubscribed from this category earlier -- honor it
+            to_name, unsubscribe_token = "there", custom_recipient.unsubscribe_token
+        recipient_emails.append(addr)
+        background_tasks.add_task(
+            send_marketing_email, addr, to_name, subject, message,
+            body.category, body.imageUrl, unsubscribe_token,
+        )
+
+    send_count = len(recipient_emails)
+    # A log of this send for the admin's own records (see
+    # admin_list_campaigns/admin_delete_campaign below) -- written now, not
+    # from inside the background tasks above, so it exists immediately even
+    # though the actual per-recipient sends haven't gone out yet.
+    db.add(DBEmailCampaign(
+        id=str(uuid4()), category=body.category, subject=subject, message=message,
+        image_url=body.imageUrl, recipient_emails=",".join(recipient_emails),
+        recipient_count=send_count, sent_by_name=user.name, sent_at=now(),
+    ))
+    db.commit()
+
+    return ok({"message": f"Queued to send to {send_count} recipient(s).", "recipientCount": send_count})
+
+
+def _campaign_dict(c: DBEmailCampaign, with_detail: bool = False) -> dict:
+    d = {
+        "id": c.id, "category": c.category, "subject": c.subject, "imageUrl": c.image_url,
+        "recipientCount": c.recipient_count, "sentByName": c.sent_by_name, "sentAt": c.sent_at,
+    }
+    if with_detail:
+        d["message"] = c.message
+        d["recipientEmails"] = c.recipient_emails.split(",") if c.recipient_emails else []
+    return d
+
+
+@router.get("/api/admin/email-consent/campaigns")
+def admin_list_campaigns(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    campaigns = db.query(DBEmailCampaign).order_by(DBEmailCampaign.sent_at.desc()).all()
+    return ok([_campaign_dict(c) for c in campaigns])
+
+
+@router.get("/api/admin/email-consent/campaigns/{campaign_id}")
+def admin_get_campaign(campaign_id: str, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    campaign = db.query(DBEmailCampaign).get(campaign_id)
+    if not campaign: fail("Campaign not found", 404)
+    return ok(_campaign_dict(campaign, with_detail=True))
+
+
+@router.delete("/api/admin/email-consent/campaigns/{campaign_id}")
+def admin_delete_campaign(campaign_id: str, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Removes this campaign from the sent-history log only -- the emails
+    it already queued have long since gone out (or not, if SMTP wasn't
+    configured at the time) and can't be recalled by deleting the record."""
+    campaign = db.query(DBEmailCampaign).get(campaign_id)
+    if not campaign: fail("Campaign not found", 404)
+    db.delete(campaign)
+    db.commit()
+    return ok({"deleted": True})
 
 
 @router.get("/api/admin/family/{family_id}/chores")

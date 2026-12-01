@@ -76,6 +76,26 @@ class DBUser(Base):
     # NULL means "hasn't been through that yet," so the badge still shows.
     reading_log_badge_first_seen_at = Column(String, nullable=True)
     reading_log_badge_logins        = Column(Integer, default=0)
+    # ── Marketing/product-update email consent ───────────────────────────────
+    # Two separate opt-ins, captured at registration (never pre-checked) and
+    # never bundled with User Agreement acceptance -- "product updates" covers
+    # how-to-use-the-app and new-feature emails, "marketing" covers broader
+    # promotional email. Any guardian role -- primary or co-guardian -- can
+    # carry these; kids are never emailed either kind directly. unsubscribe_token
+    # is a stable, unique, no-login-required token embedded in every such
+    # email's unsubscribe link (see routers/email_preferences.py) -- generated
+    # once and never rotated, so the link in an old email never breaks.
+    product_updates_opt_in = Column(String, default="0")   # "1"/"0"
+    marketing_opt_in       = Column(String, default="0")   # "1"/"0"
+    unsubscribe_token      = Column(String, unique=True, nullable=True, index=True)
+    # Set the one time a guardian actually clicks an unsubscribe link (see
+    # routers/email_preferences.py) -- there's no in-app way to opt back in
+    # once unsubscribed, so this is a one-way timestamp, not kept in sync
+    # with the opt_in flag above on every change. NULL means either still
+    # opted in, or never opted in to begin with (both look like "0" above;
+    # this is what tells an admin which one it actually is).
+    product_updates_unsubscribed_at = Column(String, nullable=True)
+    marketing_unsubscribed_at       = Column(String, nullable=True)
 
 
 class DBChore(Base):
@@ -458,3 +478,41 @@ class DBReadingLogEntry(Base):
     note            = Column(String, nullable=False)
     pages           = Column(Integer, nullable=True)
     created_at      = Column(String, nullable=False)
+
+
+class DBEmailCampaign(Base):
+    """One past admin-sent bulk marketing/product-update email -- written
+    right before the actual per-recipient sends are queued (see
+    routers/admin.admin_send_bulk_email), purely a log an admin can review
+    or delete later. Deleting this row only removes the log entry; it can
+    never un-send an email that's already gone out."""
+    __tablename__ = "email_campaigns"
+    id               = Column(String, primary_key=True)
+    category         = Column(String, nullable=False)   # "product_updates" | "marketing"
+    subject          = Column(String, nullable=False)
+    message          = Column(String, nullable=False)
+    image_url        = Column(String, nullable=True)
+    recipient_emails = Column(String, nullable=False)   # comma-separated snapshot at send time
+    recipient_count  = Column(Integer, nullable=False)
+    sent_by_name     = Column(String, nullable=False)   # snapshot of which admin sent it
+    sent_at          = Column(String, nullable=False)
+
+
+class DBCustomEmailRecipient(Base):
+    """Identity row for a hand-typed email address an admin has sent a
+    campaign to via customEmails (see routers/admin.admin_send_bulk_email)
+    that doesn't match any registered DBUser -- created the first time that
+    address is used, so later sends to the same address, and the
+    unsubscribe link in its footer, both land on this same stable row
+    instead of a dead-end every time. The *_suppressed columns mirror
+    DBUser's own product_updates_opt_in/marketing_opt_in, just inverted (no
+    row for an address = never opted out) -- this table only ever matters
+    for addresses with no account at all; a custom email that happens to
+    match a real user keeps using that user's own opt-in columns instead,
+    never this table."""
+    __tablename__ = "custom_email_recipients"
+    email                      = Column(String, primary_key=True)  # always lowercased
+    unsubscribe_token          = Column(String, nullable=False, unique=True)
+    product_updates_suppressed = Column(String, default="0")
+    marketing_suppressed       = Column(String, default="0")
+    created_at                 = Column(String, nullable=False)

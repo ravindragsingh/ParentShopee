@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
-import Login, { ActivatePage, ResetPasswordPage, CoGuardianInvitePage } from './components/Login.jsx'
+import Login, { ActivatePage, ResetPasswordPage, CoGuardianInvitePage, UnsubscribePage } from './components/Login.jsx'
+import LockScreen from './components/LockScreen.jsx'
 import ProfilePicker from './components/ProfilePicker.jsx'
 import GuardianDashboard from './components/GuardianDashboard.jsx'
 import KidDashboard from './components/KidDashboard.jsx'
@@ -101,6 +102,14 @@ function PushNotificationTapHandler() {
   return null
 }
 
+// Overlays LockScreen on top of whatever route is currently rendered,
+// rather than a route of its own -- an inactivity lock can happen on any
+// screen and has to cover it in place, not navigate away from it.
+function LockScreenGate() {
+  const { locked } = useAuth()
+  return locked ? <LockScreen /> : null
+}
+
 export default function App() {
   useEffect(() => { hideSplashScreen() }, [])
   return (
@@ -108,6 +117,7 @@ export default function App() {
       <AuthProvider>
         <PushNotificationTapHandler />
         <AppDownloadBanner />
+        <LockScreenGate />
         <Routes>
           <Route path="/"           element={<LoginRoute />} />
           <Route path="/blog"       element={<Blogs />} />
@@ -118,6 +128,7 @@ export default function App() {
           <Route path="/activate"       element={<ActivatePage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/coguardian-invite" element={<CoGuardianInvitePage />} />
+          <Route path="/unsubscribe" element={<UnsubscribePage />} />
           <Route path="/profiles"  element={<ProfilePickerRoute />} />
           <Route path="/dashboard" element={<DashboardRoute />} />
           <Route path="*"           element={<Navigate to="/" replace />} />

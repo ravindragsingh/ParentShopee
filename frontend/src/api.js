@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4001'
+export const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4001'
 
 function getToken() {
   return localStorage.getItem('token')
@@ -74,7 +74,41 @@ async function request(method, path, body, tokenOverride) {
   }
 }
 
+// Only multipart upload in the app -- request() always JSON.stringify's its
+// body, so this makes its own fetch call rather than extending that shared
+// helper for one caller. Returns the uploaded image's absolute URL (see
+// routers/admin.admin_upload_marketing_image).
+async function uploadMarketingImage(file) {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), 25000)
+  const formData = new FormData()
+  formData.append('file', file)
+  const token = getToken()
+  try {
+    const res = await fetch(`${BASE_URL}/api/admin/email-consent/upload-image`, {
+      method: 'POST',
+      headers: {
+        'X-Client-Platform': Capacitor.getPlatform(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        // No Content-Type here -- the browser sets the multipart boundary itself.
+      },
+      body: formData,
+      signal: controller.signal,
+    })
+    clearTimeout(timeoutId)
+    const data = await res.json()
+    if (!data.success) throw new Error(data.error || 'Image upload failed')
+    return data.data
+  } catch (err) {
+    clearTimeout(timeoutId)
+    if (err.name === 'AbortError') throw new Error('Upload timed out. Please check your connection and try again.')
+    throw err
+  }
+}
+
 export const api = {
+  uploadMarketingImage,
+
   // Auth -- guardian identity is Firebase's job now (see src/firebase.js);
   // these endpoints only resolve a login identifier to an email, exchange a
   // verified Firebase ID token for our own app session, or run the business
@@ -95,10 +129,17 @@ export const api = {
   // google_complete).
   googleLogin: (credential) =>
     request('POST', '/api/auth/google', { credential }),
-  googleComplete: (credential, dateOfBirth, gender) =>
-    request('POST', '/api/auth/google/complete', { credential, dateOfBirth, gender }),
+  googleComplete: (credential, dateOfBirth, gender, productUpdatesOptIn, marketingOptIn) =>
+    request('POST', '/api/auth/google/complete', { credential, dateOfBirth, gender, productUpdatesOptIn, marketingOptIn }),
   activateAccount: (token) =>
     request('POST', '/api/auth/activate', { token }),
+  // Split in two so a link preview / email security scanner prefetching the
+  // GET can never itself unsubscribe anyone -- only the POST (from an
+  // explicit button click on the confirmation page) actually does anything.
+  checkUnsubscribeLink: (token, category) =>
+    request('GET', `/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`),
+  unsubscribeFromEmails: (token, category) =>
+    request('POST', `/api/email-preferences/unsubscribe?token=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`),
   resendActivation: (username) =>
     request('POST', '/api/auth/resend-activation', { username }),
   forgotPassword: (username, email) =>
@@ -138,6 +179,22 @@ export const api = {
   setLearningPoints: (moduleId, points) => request('PUT', `/api/future-ready/${moduleId}/points`, { points }),
   completeLearningModule: (moduleId, score, total) => request('POST', `/api/future-ready/${moduleId}/complete`, { score, total }),
   resetLearningCompletion: (moduleId, kidId) => request('DELETE', `/api/future-ready/${moduleId}/completion/${kidId}`),
+
+  // Moral Stories
+  getMoralStories: () => request('GET', '/api/moral-stories'),
+  getMoralStoryContent: (moduleId) => request('GET', `/api/moral-stories/${moduleId}/content`),
+  setMoralStoryVisibility: (moduleId, enabled, kidIds = null) => request('PUT', `/api/moral-stories/${moduleId}/visibility`, { enabled, kidIds }),
+  setMoralStoryPoints: (moduleId, points) => request('PUT', `/api/moral-stories/${moduleId}/points`, { points }),
+  completeMoralStory: (moduleId, score, total) => request('POST', `/api/moral-stories/${moduleId}/complete`, { score, total }),
+  resetMoralStoryCompletion: (moduleId, kidId) => request('DELETE', `/api/moral-stories/${moduleId}/completion/${kidId}`),
+
+  // Bedtime Stories -- same shape as Moral Stories, no quiz/score involved
+  getBedtimeStories: () => request('GET', '/api/bedtime-stories'),
+  getBedtimeStoryContent: (moduleId) => request('GET', `/api/bedtime-stories/${moduleId}/content`),
+  setBedtimeStoryVisibility: (moduleId, enabled, kidIds = null) => request('PUT', `/api/bedtime-stories/${moduleId}/visibility`, { enabled, kidIds }),
+  setBedtimeStoryPoints: (moduleId, points) => request('PUT', `/api/bedtime-stories/${moduleId}/points`, { points }),
+  completeBedtimeStory: (moduleId) => request('POST', `/api/bedtime-stories/${moduleId}/complete`),
+  resetBedtimeStoryCompletion: (moduleId, kidId) => request('DELETE', `/api/bedtime-stories/${moduleId}/completion/${kidId}`),
 
   // Quests
   getQuests: () => request('GET', '/api/quests'),
@@ -240,6 +297,14 @@ export const api = {
 
   // Admin
   adminFamilies:           ()              => request('GET', '/api/admin/families'),
+  adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
+  adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl, customEmails) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl, customEmails }),
+  adminResubscribeGuardian:(userId, category) => request('POST', `/api/admin/email-consent/${userId}/resubscribe?category=${category}`),
+  adminListCustomRecipients: () => request('GET', '/api/admin/email-consent/custom-recipients'),
+  adminResubscribeCustomEmail: (email, category) => request('POST', `/api/admin/email-consent/custom-recipients/resubscribe?email=${encodeURIComponent(email)}&category=${category}`),
+  adminListCampaigns:      ()           => request('GET', '/api/admin/email-consent/campaigns'),
+  adminGetCampaign:        (id)         => request('GET', `/api/admin/email-consent/campaigns/${id}`),
+  adminDeleteCampaign:     (id)         => request('DELETE', `/api/admin/email-consent/campaigns/${id}`),
   adminFamilyChores:       (familyId)      => request('GET', `/api/admin/family/${familyId}/chores`),
   adminFamilyTransactions: (familyId)      => request('GET', `/api/admin/family/${familyId}/transactions`),
   adminFamilyShop:         (familyId)      => request('GET', `/api/admin/family/${familyId}/shop`),

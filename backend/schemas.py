@@ -22,6 +22,8 @@ class GoogleCompleteBody(BaseModel):
     credential: str
     dateOfBirth: str
     gender: str
+    productUpdatesOptIn: bool = False   # separate from, never bundled with, User Agreement acceptance
+    marketingOptIn: bool = False
 
 class ResolveLoginIdentifierBody(BaseModel):
     identifier: str   # username or email
@@ -43,6 +45,8 @@ class RegisterFinalizeBody(BaseModel):
     gender: str
     username: Optional[str] = None   # omitted for Google sign-ups (auto-generated from email)
     referralCode: Optional[str] = None   # the referring guardian's shareable code, if any
+    productUpdatesOptIn: bool = False   # separate from, never bundled with, User Agreement acceptance
+    marketingOptIn: bool = False
 
 class ActivateBody(BaseModel):
     token: str
@@ -141,6 +145,19 @@ class ReferralPayoutActionBody(BaseModel):
 class AdminMessageUserBody(BaseModel):
     subject: str
     message: str
+
+class AdminBulkEmailBody(BaseModel):
+    category: str   # "product_updates" | "marketing" -- must match an opt-in column
+    subject: str
+    message: str
+    recipientIds: Optional[List[str]] = None   # narrows the send to this subset of
+    # whoever's actually opted into `category` -- never expands it, see admin_send_bulk_email
+    imageUrl: Optional[str] = None   # from admin_upload_marketing_image's response, if the
+    # admin attached one -- passed straight through to email_utils.send_marketing_email
+    customEmails: Optional[List[str]] = None   # hand-typed addresses to send to in addition
+    # to the opted-in list above, regardless of opt-in status or whether they belong to a
+    # registered user at all -- the one deliberate exception to the opt-in-only rule, see
+    # admin_send_bulk_email
 
 class MessageBody(BaseModel):
     receiver_id: str

@@ -206,7 +206,13 @@ def safe_user(u: DBUser) -> dict:
             "referralCount": u.referral_count or 0,
             "referralCreditsRedeemed": u.referral_credits_redeemed or 0,
             "referredBy": u.referred_by,
-            "readingLogIsNew": reading_log_is_new_for(u)}
+            "readingLogIsNew": reading_log_is_new_for(u),
+            # Email consent, captured at registration (see register_finalize /
+            # google_complete) -- surfaced so a future Settings page can show
+            # and let a guardian change their own preference without needing
+            # the unsubscribe-link flow.
+            "productUpdatesOptIn": u.product_updates_opt_in == "1",
+            "marketingOptIn": u.marketing_opt_in == "1"}
 
 def chore_dict(c: DBChore) -> dict:
     return {"id": c.id, "title": c.title, "description": c.description,

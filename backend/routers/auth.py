@@ -377,6 +377,9 @@ def register_finalize(body: RegisterFinalizeBody, request: StarletteRequest, bac
         created_at=now(),
         timezone=get_client_timezone(request),
         referred_by=referrer.id if referrer else None,
+        product_updates_opt_in="1" if body.productUpdatesOptIn else "0",
+        marketing_opt_in="1" if body.marketingOptIn else "0",
+        unsubscribe_token=str(uuid4()),
     )
     db.add(user)
     db.commit()
@@ -493,6 +496,9 @@ def google_complete(body: GoogleCompleteBody, request: StarletteRequest, backgro
         created_at=now(),
         last_login_platform=get_client_platform(request),
         timezone=get_client_timezone(request),
+        product_updates_opt_in="1" if body.productUpdatesOptIn else "0",
+        marketing_opt_in="1" if body.marketingOptIn else "0",
+        unsubscribe_token=str(uuid4()),
     )
     db.add(user)
     db.commit()

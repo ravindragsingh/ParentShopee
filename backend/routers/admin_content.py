@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -10,6 +10,7 @@ from schemas import (
     AdminTopicCreate, AdminTopicUpdate,
 )
 from seed import AGE_BANDS, QUEST_AGE_BANDS
+from story_audio import regenerate_story_audio_sync
 
 router = APIRouter()
 
@@ -43,6 +44,8 @@ def _module_dict(m: DBLearningModule, with_content: bool = False) -> dict:
 def admin_get_age_bands(section: str, user: DBUser = Depends(require_admin)):
     if section == "quest":
         return ok(_QUEST_AGE_BAND_LIST)
+    # Future-Ready, Moral Stories, and Bedtime Stories all share the same
+    # age-banded points scale (Bedtime Stories just never has a quiz).
     return ok(_FUTURE_READY_AGE_BANDS)
 
 
@@ -57,8 +60,8 @@ def admin_list_topics(section: str = None, db: Session = Depends(get_db), user: 
 
 @router.post("/api/admin/content/topics")
 def admin_create_topic(body: AdminTopicCreate, db: Session = Depends(get_db), user: DBUser = Depends(require_admin)):
-    if body.section not in ("future-ready", "quest"):
-        fail("section must be 'future-ready' or 'quest'")
+    if body.section not in ("future-ready", "quest", "moral-story", "bedtime-story"):
+        fail("section must be 'future-ready', 'quest', 'moral-story', or 'bedtime-story'")
     if db.query(DBContentTopic).get(body.id):
         fail("A topic with this id already exists", 409)
     max_order = db.query(DBContentTopic).filter(DBContentTopic.section == body.section).count()
@@ -106,8 +109,8 @@ def admin_list_modules(topic: str, db: Session = Depends(get_db), user: DBUser =
 
 @router.post("/api/admin/content/modules")
 def admin_create_module(body: AdminModuleCreate, db: Session = Depends(get_db), user: DBUser = Depends(require_admin)):
-    if body.section not in ("future-ready", "quest"):
-        fail("section must be 'future-ready' or 'quest'")
+    if body.section not in ("future-ready", "quest", "moral-story", "bedtime-story"):
+        fail("section must be 'future-ready', 'quest', 'moral-story', or 'bedtime-story'")
     if db.query(DBLearningModule).get(body.id):
         fail("A module with this id already exists", 409)
     topic = db.query(DBContentTopic).get(body.topic)
@@ -120,8 +123,8 @@ def admin_create_module(body: AdminModuleCreate, db: Session = Depends(get_db), 
     module = DBLearningModule(
         id=body.id,
         section=body.section,
-        section_title={"future-ready": "Future-Ready", "quest": "Quests"}[body.section],
-        section_emoji={"future-ready": "🚀", "quest": "🧸"}[body.section],
+        section_title={"future-ready": "Future-Ready", "quest": "Quests", "moral-story": "Moral Stories", "bedtime-story": "Bedtime Stories"}[body.section],
+        section_emoji={"future-ready": "🚀", "quest": "🧸", "moral-story": "📖", "bedtime-story": "🌙"}[body.section],
         topic=topic.id, topic_title=topic.title, topic_emoji=topic.emoji,
         age_min=body.ageMin, age_max=body.ageMax, title=body.title, points=body.points,
         order_index=body.orderIndex if body.orderIndex is not None else max_order + 1,
@@ -157,11 +160,18 @@ def admin_update_module(module_id: str, body: AdminModuleMetaUpdate, db: Session
 
 
 @router.put("/api/admin/content/modules/{module_id}/content")
-def admin_update_module_content(module_id: str, body: AdminModuleContentUpdate, db: Session = Depends(get_db), user: DBUser = Depends(require_admin)):
+def admin_update_module_content(module_id: str, body: AdminModuleContentUpdate, background_tasks: BackgroundTasks, db: Session = Depends(get_db), user: DBUser = Depends(require_admin)):
     module = db.query(DBLearningModule).get(module_id)
     if not module: fail("Module not found", 404)
     module.content = body.content
     db.commit()
+    if module.section in ("moral-story", "bedtime-story"):
+        # Pre-generated narration audio (see story_audio.py) is keyed by a
+        # hash of the content, so editing a story's text here leaves its old
+        # audio in place until this regenerates the new version -- runs
+        # after the response so saving a story's text is never slowed down
+        # waiting on a TTS call.
+        background_tasks.add_task(regenerate_story_audio_sync, module_id)
     return ok(_module_dict(module, with_content=True))
 
 

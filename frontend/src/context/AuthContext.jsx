@@ -11,6 +11,7 @@ export function AuthProvider({ children }) {
   const [deviceToken, setDeviceToken] = useState(null)
   const [profileEntered, setProfileEntered] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [locked, setLocked] = useState(false)
   const lastActivityRef = useRef(Date.now())
 
   useEffect(() => {
@@ -31,6 +32,7 @@ export function AuthProvider({ children }) {
       setToken(null)
       setDeviceToken(null)
       setProfileEntered(false)
+      setLocked(false)
       localStorage.removeItem('token')
       localStorage.removeItem('user')
       localStorage.removeItem('device_token')
@@ -60,10 +62,15 @@ export function AuthProvider({ children }) {
   // guardian's own ("continue as me", no PIN) or a kid/co-guardian after a
   // correct PIN. Replaces the active identity; deviceToken is untouched so
   // "Switch Profile" can come back here without re-entering the password.
+  // Also doubles as the "unlock" call (see LockScreen.jsx) -- re-entering the
+  // SAME profile's PIN after an inactivity lock hits this exact function,
+  // which is why it clears `locked` too rather than just the lock screen
+  // clearing it on its own.
   function enterProfile(userData, authToken) {
     setUser(userData)
     setToken(authToken)
     setProfileEntered(true)
+    setLocked(false)
     localStorage.setItem('token', authToken)
     localStorage.setItem('user', JSON.stringify(userData))
     localStorage.setItem('profile_entered', '1')
@@ -75,6 +82,7 @@ export function AuthProvider({ children }) {
     setUser(null)
     setToken(null)
     setProfileEntered(false)
+    setLocked(false)
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     localStorage.removeItem('profile_entered')
@@ -95,33 +103,42 @@ export function AuthProvider({ children }) {
     setToken(null)
     setDeviceToken(null)
     setProfileEntered(false)
+    setLocked(false)
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     localStorage.removeItem('device_token')
     localStorage.removeItem('profile_entered')
   }, [])
 
-  // Auto-logout after INACTIVITY_LIMIT_MS with no mouse/keyboard/scroll/touch activity.
+  // Lock (not log out) after INACTIVITY_LIMIT_MS with no mouse/keyboard/
+  // scroll/touch activity -- the session/token stay exactly as they are,
+  // only `locked` flips, which makes App.jsx render LockScreen.jsx over top
+  // of whatever's currently on screen. Re-entering the same profile's PIN
+  // there (see enterProfile above) is what actually clears it, same
+  // endpoint ProfilePicker's own "Switch Profile" PIN form already uses.
+  // Skipped entirely for admins: they have no PIN to unlock with (this
+  // whole feature exists for a shared family device, which doesn't apply
+  // to an admin's own account anyway), and for anyone who hasn't actually
+  // entered a profile yet (nothing on screen worth locking).
   useEffect(() => {
-    if (!deviceToken) return
+    if (!deviceToken || !profileEntered || user?.role === 'admin') return
     lastActivityRef.current = Date.now()
     function markActive() { lastActivityRef.current = Date.now() }
     ACTIVITY_EVENTS.forEach(evt => window.addEventListener(evt, markActive))
     const interval = setInterval(() => {
       if (Date.now() - lastActivityRef.current > INACTIVITY_LIMIT_MS) {
-        localStorage.setItem('logged_out_inactivity', '1')
-        logout()
+        setLocked(true)
       }
     }, 30000)
     return () => {
       ACTIVITY_EVENTS.forEach(evt => window.removeEventListener(evt, markActive))
       clearInterval(interval)
     }
-  }, [deviceToken, logout])
+  }, [deviceToken, profileEntered, user?.role])
 
   return (
     <AuthContext.Provider value={{
-      user, token, deviceToken, profileEntered, loading,
+      user, token, deviceToken, profileEntered, loading, locked,
       login, enterProfile, switchProfile, logout, updateUser,
     }}>
       {children}

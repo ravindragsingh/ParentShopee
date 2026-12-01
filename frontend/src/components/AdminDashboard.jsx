@@ -1151,6 +1151,591 @@ const PAYOUT_STATUS_STYLE = {
   rejected:  { bg: '#fef2f2', color: '#b91c1c' },
 }
 
+// "—" if never opted in to begin with (opt_in false, no unsubscribe
+// timestamp) vs. "Unsubscribed M/D/YY" if they actively clicked an
+// unsubscribe link at some point -- both look identical as a bare boolean,
+// but they're different things for an admin reading this table.
+function consentCellContent(optedIn, unsubscribedAt, onResubscribe, busy) {
+  if (optedIn) return '✅'
+  if (unsubscribedAt) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+        <span style={{ color: '#b45309', fontSize: '0.76rem', fontWeight: 600 }} title={new Date(unsubscribedAt).toLocaleString()}>
+          Unsubscribed {new Date(unsubscribedAt).toLocaleDateString()}
+        </span>
+        <button
+          type="button"
+          onClick={onResubscribe}
+          disabled={busy}
+          style={{ background: 'none', border: 'none', color: '#0d9488', fontSize: '0.74rem', fontWeight: 700, cursor: busy ? 'default' : 'pointer', padding: 0, textDecoration: 'underline' }}
+        >
+          {busy ? 'Resubscribing…' : 'Resubscribe'}
+        </button>
+      </div>
+    )
+  }
+  return '—'
+}
+
+// Same idea as consentCellContent above, but for a DBCustomEmailRecipient
+// row -- these track "suppressed" (inverted sense) instead of "opted in",
+// and have no unsubscribed-at timestamp (nothing to show until there's a
+// reason to add one), so it's a simpler, separate helper rather than
+// overloading the guardian one with a different data shape.
+function customConsentCell(suppressed, onResubscribe, busy) {
+  if (!suppressed) return '✅'
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+      <span style={{ color: '#b45309', fontSize: '0.76rem', fontWeight: 600 }}>Unsubscribed</span>
+      <button
+        type="button"
+        onClick={onResubscribe}
+        disabled={busy}
+        style={{ background: 'none', border: 'none', color: '#0d9488', fontSize: '0.74rem', fontWeight: 700, cursor: busy ? 'default' : 'pointer', padding: 0, textDecoration: 'underline' }}
+      >
+        {busy ? 'Resubscribing…' : 'Resubscribe'}
+      </button>
+    </div>
+  )
+}
+
+// Primary guardians only -- the only accounts ever asked the two email-consent
+// questions at registration (see register_finalize/google_complete); kids,
+// co-guardians, and admins never appear here since they're never emailed
+// product-update/marketing content directly.
+function EmailConsentPanel() {
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all') // 'all' | 'product_updates' | 'marketing' | 'none'
+  const [resubscribingId, setResubscribingId] = useState(null)
+
+  async function handleResubscribe(guardianId, cat) {
+    setResubscribingId(guardianId)
+    setError('')
+    try {
+      const result = await api.adminResubscribeGuardian(guardianId, cat)
+      setRows(rs => rs.map(r => r.id === guardianId ? {
+        ...r,
+        productUpdatesOptIn: result.productUpdatesOptIn,
+        marketingOptIn: result.marketingOptIn,
+        ...(cat === 'product_updates' || cat === 'all' ? { productUpdatesUnsubscribedAt: null } : {}),
+        ...(cat === 'marketing' || cat === 'all' ? { marketingUnsubscribedAt: null } : {}),
+      } : r))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setResubscribingId(null)
+    }
+  }
+
+  const [composing, setComposing] = useState(false)
+  const [category, setCategory] = useState('product_updates')
+  const [subject, setSubject] = useState('')
+  const [message, setMessage] = useState('')
+  const [excludedIds, setExcludedIds] = useState(new Set()) // recipients unchecked out of this one send
+  const [customEmailsText, setCustomEmailsText] = useState('') // comma/newline-separated, sent regardless of opt-in
+  const [confirming, setConfirming] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
+  const [sendResult, setSendResult] = useState('')
+  const composeTextareaRef = useRef(null)
+  const [imageUrl, setImageUrl] = useState(null)
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const imageInputRef = useRef(null)
+
+  const [campaigns, setCampaigns] = useState([])
+  const [campaignsLoading, setCampaignsLoading] = useState(true)
+  const [campaignsError, setCampaignsError] = useState('')
+  const [expandedCampaignId, setExpandedCampaignId] = useState(null)
+  const [campaignDetail, setCampaignDetail] = useState(null)
+  const [campaignDetailLoading, setCampaignDetailLoading] = useState(false)
+  const [deletingCampaignId, setDeletingCampaignId] = useState(null)
+
+  const [customRecipients, setCustomRecipients] = useState([])
+  const [customRecipientsLoading, setCustomRecipientsLoading] = useState(true)
+  const [customRecipientsError, setCustomRecipientsError] = useState('')
+  const [resubscribingCustomEmail, setResubscribingCustomEmail] = useState(null)
+
+  const loadCustomRecipients = useCallback(() => {
+    setCustomRecipientsLoading(true)
+    api.adminListCustomRecipients()
+      .then(setCustomRecipients)
+      .catch(err => setCustomRecipientsError(err.message))
+      .finally(() => setCustomRecipientsLoading(false))
+  }, [])
+
+  useEffect(() => { loadCustomRecipients() }, [loadCustomRecipients])
+
+  async function handleCustomResubscribe(email, category) {
+    setResubscribingCustomEmail(email)
+    setCustomRecipientsError('')
+    try {
+      const result = await api.adminResubscribeCustomEmail(email, category)
+      setCustomRecipients(rs => rs.map(r => r.email === email ? {
+        ...r,
+        productUpdatesSuppressed: result.productUpdatesSuppressed,
+        marketingSuppressed: result.marketingSuppressed,
+      } : r))
+    } catch (err) {
+      setCustomRecipientsError(err.message)
+    } finally {
+      setResubscribingCustomEmail(null)
+    }
+  }
+
+  const loadCampaigns = useCallback(() => {
+    setCampaignsLoading(true)
+    api.adminListCampaigns()
+      .then(setCampaigns)
+      .catch(err => setCampaignsError(err.message))
+      .finally(() => setCampaignsLoading(false))
+  }, [])
+
+  useEffect(() => { loadCampaigns() }, [loadCampaigns])
+
+  async function toggleCampaignExpanded(campaign) {
+    if (expandedCampaignId === campaign.id) {
+      setExpandedCampaignId(null)
+      setCampaignDetail(null)
+      return
+    }
+    setExpandedCampaignId(campaign.id)
+    setCampaignDetail(null)
+    setCampaignDetailLoading(true)
+    try {
+      const detail = await api.adminGetCampaign(campaign.id)
+      setCampaignDetail(detail)
+    } catch (err) {
+      setCampaignsError(err.message)
+    } finally {
+      setCampaignDetailLoading(false)
+    }
+  }
+
+  async function handleDeleteCampaign(campaign) {
+    if (!window.confirm(`Remove "${campaign.subject}" from the sent-campaigns log? This only deletes the record -- it can't un-send emails that already went out.`)) return
+    setDeletingCampaignId(campaign.id)
+    try {
+      await api.adminDeleteCampaign(campaign.id)
+      if (expandedCampaignId === campaign.id) { setExpandedCampaignId(null); setCampaignDetail(null) }
+      setCampaigns(cs => cs.filter(c => c.id !== campaign.id))
+    } catch (err) {
+      setCampaignsError(err.message)
+    } finally {
+      setDeletingCampaignId(null)
+    }
+  }
+
+  async function handleImagePick(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''  // lets picking the same file again re-trigger onChange
+    if (!file) return
+    setUploadingImage(true)
+    setImageError('')
+    try {
+      const result = await api.uploadMarketingImage(file)
+      setImageUrl(result.imageUrl)
+    } catch (err) {
+      setImageError(err.message)
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  function toggleRecipient(id) {
+    setExcludedIds(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+    setConfirming(false)
+  }
+
+  useEffect(() => {
+    api.adminEmailConsent()
+      .then(setRows)
+      .catch(err => setError(err.message))
+      .finally(() => setLoading(false))
+  }, [])
+
+  const filtered = rows.filter(r => {
+    if (filter === 'product_updates' && !r.productUpdatesOptIn) return false
+    if (filter === 'marketing' && !r.marketingOptIn) return false
+    if (filter === 'none' && (r.productUpdatesOptIn || r.marketingOptIn)) return false
+    if (!search.trim()) return true
+    const q = search.trim().toLowerCase()
+    return r.name?.toLowerCase().includes(q) || r.email?.toLowerCase().includes(q) || r.username?.toLowerCase().includes(q)
+  })
+
+  const productUpdatesCount = rows.filter(r => r.productUpdatesOptIn).length
+  const marketingCount = rows.filter(r => r.marketingOptIn).length
+  const eligibleRecipients = rows.filter(r => category === 'product_updates' ? r.productUpdatesOptIn : r.marketingOptIn)
+  const selectedRecipients = eligibleRecipients.filter(r => !excludedIds.has(r.id))
+  // Split on commas, newlines, or whitespace -- whatever someone pastes a
+  // list of addresses in as. Deduped against each other and against the
+  // opted-in list above isn't attempted here; the backend already dedupes
+  // (case-insensitively) and validates format, this is just for the count
+  // shown in the confirm banner below.
+  const customEmails = customEmailsText.split(/[,\n\s]+/).map(s => s.trim()).filter(Boolean)
+  const recipientCount = selectedRecipients.length + customEmails.length
+
+  async function handleSend() {
+    if (!confirming) { setConfirming(true); return }
+    setSending(true)
+    setSendError('')
+    try {
+      const result = await api.adminSendBulkEmail(category, subject.trim(), message.trim(), selectedRecipients.map(r => r.id), imageUrl, customEmails)
+      setSendResult(result.message)
+      setSubject('')
+      setMessage('')
+      setExcludedIds(new Set())
+      setCustomEmailsText('')
+      setConfirming(false)
+      setComposing(false)
+      setImageUrl(null)
+      setImageError('')
+      loadCampaigns()
+      loadCustomRecipients()
+    } catch (err) {
+      setSendError(err.message)
+      setConfirming(false)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
+        <StatCard icon="👤" label="Total Guardians" value={rows.length} color="#0369a1" />
+        <StatCard icon="📰" label="Opted In · Product Updates" value={productUpdatesCount} color="#0d9488" />
+        <StatCard icon="📣" label="Opted In · Marketing" value={marketingCount} color="#7c3aed" />
+      </div>
+
+      {sendResult && !composing && (
+        <div style={{ background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>
+          ✅ {sendResult}
+        </div>
+      )}
+
+      {!composing ? (
+        <button
+          onClick={() => { setComposing(true); setSendResult(''); setSendError('') }}
+          className="btn btn-primary"
+          style={{ marginBottom: 20, padding: '9px 18px', fontSize: '0.85rem' }}
+        >
+          ✉️ Compose Email
+        </button>
+      ) : (
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '16px 18px', marginBottom: 20 }}>
+          <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 12, fontSize: '0.95rem' }}>Compose Email</div>
+
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {[
+              { id: 'product_updates', label: `📰 Product Updates (${productUpdatesCount})` },
+              { id: 'marketing', label: `📣 Marketing (${marketingCount})` },
+            ].map(c => (
+              <button
+                key={c.id}
+                onClick={() => { setCategory(c.id); setExcludedIds(new Set()); setConfirming(false) }}
+                style={{
+                  padding: '7px 14px', borderRadius: 8, border: `1px solid ${category === c.id ? '#0d9488' : '#e2e8f0'}`,
+                  background: category === c.id ? '#f0fdfa' : '#fff', color: category === c.id ? '#0d9488' : '#64748b',
+                  fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer',
+                }}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            value={subject}
+            onChange={e => { setSubject(e.target.value); setConfirming(false) }}
+            placeholder="Subject"
+            style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 10, boxSizing: 'border-box' }}
+          />
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Banner image <span style={{ fontWeight: 400, color: '#94a3b8' }}>(optional — shown at the top of the email, max 2 MB)</span>
+          </div>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleImagePick}
+            style={{ display: 'none' }}
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            {imageUrl ? (
+              <>
+                <img src={imageUrl} alt="" style={{ height: 48, borderRadius: 6, border: '1px solid #e2e8f0' }} />
+                <button
+                  type="button"
+                  onClick={() => { setImageUrl(null); setImageError('') }}
+                  className="btn btn-sm"
+                  style={{ background: '#f1f5f9', color: '#475569', fontSize: '0.78rem' }}
+                >
+                  Remove image
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                disabled={uploadingImage}
+                className="btn btn-sm btn-outline"
+                style={{ fontSize: '0.8rem' }}
+              >
+                {uploadingImage ? 'Uploading…' : '🖼️ Attach image'}
+              </button>
+            )}
+          </div>
+          {imageError && <div className="error-msg" style={{ marginBottom: 10 }}>{imageError}</div>}
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Recipients ({selectedRecipients.length} of {eligibleRecipients.length} selected)
+          </div>
+          <div style={{ maxHeight: 180, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, marginBottom: 12 }}>
+            {eligibleRecipients.length === 0 ? (
+              <div style={{ padding: '10px 14px', fontSize: '0.8rem', color: '#94a3b8' }}>No one is currently opted into this category.</div>
+            ) : (
+              eligibleRecipients.map(r => {
+                const checked = !excludedIds.has(r.id)
+                return (
+                  <label
+                    key={r.id}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px',
+                      borderBottom: '1px solid #f1f5f9', cursor: 'pointer', fontSize: '0.82rem',
+                      background: checked ? '#fff' : '#fafafa', opacity: checked ? 1 : 0.55,
+                    }}
+                  >
+                    <input type="checkbox" checked={checked} onChange={() => toggleRecipient(r.id)} />
+                    <span style={{ color: '#1e293b', fontWeight: 600 }}>{r.name}</span>
+                    <span style={{ color: '#94a3b8' }}>{r.email}</span>
+                  </label>
+                )
+              })
+            )}
+          </div>
+
+          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            Also send to <span style={{ fontWeight: 400, color: '#94a3b8' }}>(any email, comma or newline separated — sent regardless of opt-in status)</span>
+          </div>
+          <textarea
+            value={customEmailsText}
+            onChange={e => { setCustomEmailsText(e.target.value); setConfirming(false) }}
+            placeholder="e.g. you@example.com, prospect@example.com"
+            rows={2}
+            style={{ width: '100%', resize: 'vertical', marginBottom: 12, padding: '8px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.85rem', fontFamily: 'inherit', boxSizing: 'border-box' }}
+          />
+
+          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+            <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '**')} style={toolbarBtnStyle} title="Bold selected text">
+              <strong>B</strong>
+            </button>
+            <button type="button" onClick={() => wrapSelection(composeTextareaRef, message, v => { setMessage(v); setConfirming(false) }, '==')} style={toolbarBtnStyle} title="Highlight selected text">
+              🖍️ Highlight
+            </button>
+            <span style={{ fontSize: '0.72rem', color: '#94a3b8', alignSelf: 'center' }}>select text, then click a button</span>
+          </div>
+          <textarea
+            ref={composeTextareaRef}
+            value={message}
+            onChange={e => { setMessage(e.target.value); setConfirming(false) }}
+            placeholder="Write your update — every recipient gets your mailing address and their own unsubscribe link appended automatically."
+            rows={8}
+            style={{ width: '100%', minHeight: 160, resize: 'vertical', marginBottom: 10, padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', lineHeight: 1.6, fontFamily: 'inherit', boxSizing: 'border-box' }}
+          />
+
+          {sendError && <div className="error-msg" style={{ marginBottom: 10 }}>{sendError}</div>}
+
+          {confirming && (
+            <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '10px 14px', marginBottom: 10, fontSize: '0.83rem' }}>
+              This will email <strong>{selectedRecipients.length}</strong> guardian{selectedRecipients.length === 1 ? '' : 's'} currently opted into {category === 'product_updates' ? 'product updates' : 'marketing'}
+              {customEmails.length > 0 && <> plus <strong>{customEmails.length}</strong> custom address{customEmails.length === 1 ? '' : 'es'} (sent regardless of opt-in status)</>}. This can't be undone once sent.
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={handleSend}
+              disabled={sending || !subject.trim() || !message.trim() || recipientCount === 0}
+              className="btn btn-primary"
+              style={{ padding: '7px 18px', fontSize: '0.85rem' }}
+            >
+              {sending ? 'Sending…' : confirming ? `Confirm & Send to ${recipientCount}` : 'Review & Send'}
+            </button>
+            <button
+              onClick={() => { setComposing(false); setConfirming(false); setSendError(''); setExcludedIds(new Set()); setCustomEmailsText(''); setImageUrl(null); setImageError('') }}
+              className="btn"
+              style={{ padding: '7px 18px', fontSize: '0.85rem', background: '#f1f5f9', color: '#475569' }}
+            >
+              Cancel
+            </button>
+          </div>
+          {recipientCount === 0 && (
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 8 }}>No one is currently opted into this category, and no custom email was entered.</div>
+          )}
+        </div>
+      )}
+
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 10, fontSize: '0.9rem' }}>Sent Campaigns</div>
+        {campaignsError && <div className="error-msg" style={{ marginBottom: 10 }}>{campaignsError}</div>}
+        {campaignsLoading ? (
+          <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Loading…</div>
+        ) : campaigns.length === 0 ? (
+          <div className="empty-text">No campaigns sent yet.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {campaigns.map(c => {
+              const isOpen = expandedCampaignId === c.id
+              return (
+                <div key={c.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, background: '#fff', overflow: 'hidden' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                      <div style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.88rem' }}>{c.subject}</div>
+                      <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                        {c.category === 'product_updates' ? '📰 Product Updates' : '📣 Marketing'} · {c.recipientCount} recipient{c.recipientCount === 1 ? '' : 's'} · sent by {c.sentByName} · {new Date(c.sentAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                      <button onClick={() => toggleCampaignExpanded(c)} style={editBtnStyle}>{isOpen ? 'Hide' : 'View'}</button>
+                      <button onClick={() => handleDeleteCampaign(c)} disabled={deletingCampaignId === c.id} style={deleteBtnStyle}>Delete</button>
+                    </div>
+                  </div>
+                  {isOpen && (
+                    <div style={{ padding: '0 16px 16px', borderTop: '1px solid #f1f5f9' }}>
+                      {campaignDetailLoading || !campaignDetail ? (
+                        <div style={{ color: '#94a3b8', fontSize: '0.82rem', paddingTop: 12 }}>Loading…</div>
+                      ) : (
+                        <>
+                          {campaignDetail.imageUrl && (
+                            <img src={campaignDetail.imageUrl} alt="" style={{ maxWidth: '100%', maxHeight: 160, borderRadius: 8, marginTop: 12, display: 'block' }} />
+                          )}
+                          <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', color: '#334155', marginTop: 12, lineHeight: 1.6 }}>
+                            {campaignDetail.message}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#475569', marginTop: 14, marginBottom: 4 }}>
+                            Recipients ({campaignDetail.recipientEmails.length})
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: '#64748b', maxHeight: 100, overflowY: 'auto' }}>
+                            {campaignDetail.recipientEmails.join(', ')}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4, fontSize: '0.9rem' }}>Custom Email Recipients</div>
+        <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginBottom: 10 }}>
+          Hand-typed addresses sent to via "Also send to" above that don't belong to a registered guardian -- these have no account, so their subscribe/unsubscribe status lives here instead of in the guardian table below. "Unsubscribed" can include an unintended auto-unsubscribe from an email security scanner opening the link in an email it received, not just a real click.
+        </div>
+        {customRecipientsError && <div className="error-msg" style={{ marginBottom: 10 }}>{customRecipientsError}</div>}
+        {customRecipientsLoading ? (
+          <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Loading…</div>
+        ) : customRecipients.length === 0 ? (
+          <div className="empty-text">No custom emails sent to yet.</div>
+        ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse', background: '#fff', borderRadius: 10, overflow: 'hidden', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc' }}>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>Email</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>First Sent</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Product Updates</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Marketing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {customRecipients.map(r => (
+                <tr key={r.email} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{new Date(r.createdAt).toLocaleDateString()}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{customConsentCell(r.productUpdatesSuppressed, () => handleCustomResubscribe(r.email, 'product_updates'), resubscribingCustomEmail === r.email)}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{customConsentCell(r.marketingSuppressed, () => handleCustomResubscribe(r.email, 'marketing'), resubscribingCustomEmail === r.email)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <input
+          value={search} onChange={e => setSearch(e.target.value)}
+          placeholder="Search by name, username or email…"
+          style={{ flex: '2 1 260px', padding: '10px 14px', borderRadius: 10, border: '1px solid #e2e8f0', fontSize: '0.88rem', outline: 'none', background: '#fff', boxSizing: 'border-box' }}
+        />
+        <div style={{ display: 'flex', gap: 8 }}>
+          {[
+            { id: 'all', label: 'All' },
+            { id: 'product_updates', label: 'Product Updates' },
+            { id: 'marketing', label: 'Marketing' },
+            { id: 'none', label: 'Opted Out of Both' },
+          ].map(f => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              style={{
+                padding: '7px 14px', borderRadius: 8, border: `1px solid ${filter === f.id ? '#0d9488' : '#e2e8f0'}`,
+                background: filter === f.id ? '#f0fdfa' : '#fff', color: filter === f.id ? '#0d9488' : '#64748b',
+                fontWeight: 600, fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap',
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && <div style={{ background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>{error}</div>}
+      {loading && <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>Loading…</div>}
+      {!loading && filtered.length === 0 && (
+        <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>No guardians match.</div>
+      )}
+
+      {!loading && filtered.length > 0 && (
+        <div style={{ overflowX: 'auto', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', textAlign: 'left' }}>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Name</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Type</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0' }}>Email</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Product Updates</th>
+                <th style={{ padding: '10px 14px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>Marketing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(r => (
+                <tr key={r.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                  <td style={{ padding: '10px 14px' }}>{r.name}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.type}</td>
+                  <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email || '—'}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.productUpdatesOptIn, r.productUpdatesUnsubscribedAt, () => handleResubscribe(r.id, 'product_updates'), resubscribingId === r.id)}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.marketingOptIn, r.marketingUnsubscribedAt, () => handleResubscribe(r.id, 'marketing'), resubscribingId === r.id)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ReferralPayoutsPanel() {
   const [payouts,      setPayouts]      = useState([])
   const [loading,      setLoading]      = useState(true)
@@ -1476,7 +2061,7 @@ export default function AdminDashboard() {
   const { user, logout } = useAuth()
   const isContentOnly = user?.adminScope === 'content'
   const [searchParams, setSearchParams] = useSearchParams()
-  const view = searchParams.get('view') || (isContentOnly ? 'content' : 'families')  // 'families' | 'tickets' | 'referrals' | 'content' | 'admins'
+  const view = searchParams.get('view') || (isContentOnly ? 'content' : 'families')  // 'families' | 'tickets' | 'referrals' | 'email-consent' | 'content' | 'admins'
   const setView = useCallback(next => {
     setSearchParams(next === 'families' ? {} : { view: next })
   }, [setSearchParams])
@@ -1801,6 +2386,7 @@ export default function AdminDashboard() {
             { id: 'families', label: '🏠 Families' },
             { id: 'tickets',  label: '🎫 Support Tickets' },
             { id: 'referrals', label: '🎁 Referral Payouts' },
+            { id: 'email-consent', label: '📧 Email Consent' },
             { id: 'content',  label: '📚 Content' },
             { id: 'admins',   label: '🛡️ Admins' },
           ]).map(tab => (
@@ -1821,6 +2407,8 @@ export default function AdminDashboard() {
         {view === 'tickets' && !isContentOnly && <TicketsPanel />}
 
         {view === 'referrals' && !isContentOnly && <ReferralPayoutsPanel />}
+
+        {view === 'email-consent' && !isContentOnly && <EmailConsentPanel />}
 
         {view === 'content' && <AdminContentPanel />}
 
