@@ -284,6 +284,7 @@ export const api = {
   adminFamilies:           ()              => request('GET', '/api/admin/families'),
   adminEmailConsent:       ()              => request('GET', '/api/admin/email-consent'),
   adminSendBulkEmail:      (category, subject, message, recipientIds, imageUrl, customEmails) => request('POST', '/api/admin/email-consent/send', { category, subject, message, recipientIds, imageUrl, customEmails }),
+  adminResubscribeGuardian:(userId, category) => request('POST', `/api/admin/email-consent/${userId}/resubscribe?category=${category}`),
   adminListCampaigns:      ()           => request('GET', '/api/admin/email-consent/campaigns'),
   adminGetCampaign:        (id)         => request('GET', `/api/admin/email-consent/campaigns/${id}`),
   adminDeleteCampaign:     (id)         => request('DELETE', `/api/admin/email-consent/campaigns/${id}`),

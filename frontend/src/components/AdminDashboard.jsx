@@ -1155,13 +1155,23 @@ const PAYOUT_STATUS_STYLE = {
 // timestamp) vs. "Unsubscribed M/D/YY" if they actively clicked an
 // unsubscribe link at some point -- both look identical as a bare boolean,
 // but they're different things for an admin reading this table.
-function consentCellContent(optedIn, unsubscribedAt) {
+function consentCellContent(optedIn, unsubscribedAt, onResubscribe, busy) {
   if (optedIn) return '✅'
   if (unsubscribedAt) {
     return (
-      <span style={{ color: '#b45309', fontSize: '0.76rem', fontWeight: 600 }} title={new Date(unsubscribedAt).toLocaleString()}>
-        Unsubscribed {new Date(unsubscribedAt).toLocaleDateString()}
-      </span>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
+        <span style={{ color: '#b45309', fontSize: '0.76rem', fontWeight: 600 }} title={new Date(unsubscribedAt).toLocaleString()}>
+          Unsubscribed {new Date(unsubscribedAt).toLocaleDateString()}
+        </span>
+        <button
+          type="button"
+          onClick={onResubscribe}
+          disabled={busy}
+          style={{ background: 'none', border: 'none', color: '#0d9488', fontSize: '0.74rem', fontWeight: 700, cursor: busy ? 'default' : 'pointer', padding: 0, textDecoration: 'underline' }}
+        >
+          {busy ? 'Resubscribing…' : 'Resubscribe'}
+        </button>
+      </div>
     )
   }
   return '—'
@@ -1177,6 +1187,26 @@ function EmailConsentPanel() {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all') // 'all' | 'product_updates' | 'marketing' | 'none'
+  const [resubscribingId, setResubscribingId] = useState(null)
+
+  async function handleResubscribe(guardianId, cat) {
+    setResubscribingId(guardianId)
+    setError('')
+    try {
+      const result = await api.adminResubscribeGuardian(guardianId, cat)
+      setRows(rs => rs.map(r => r.id === guardianId ? {
+        ...r,
+        productUpdatesOptIn: result.productUpdatesOptIn,
+        marketingOptIn: result.marketingOptIn,
+        ...(cat === 'product_updates' || cat === 'all' ? { productUpdatesUnsubscribedAt: null } : {}),
+        ...(cat === 'marketing' || cat === 'all' ? { marketingUnsubscribedAt: null } : {}),
+      } : r))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setResubscribingId(null)
+    }
+  }
 
   const [composing, setComposing] = useState(false)
   const [category, setCategory] = useState('product_updates')
@@ -1605,8 +1635,8 @@ function EmailConsentPanel() {
                   <td style={{ padding: '10px 14px' }}>{r.name}</td>
                   <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.type}</td>
                   <td style={{ padding: '10px 14px', color: '#64748b' }}>{r.email || '—'}</td>
-                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.productUpdatesOptIn, r.productUpdatesUnsubscribedAt)}</td>
-                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.marketingOptIn, r.marketingUnsubscribedAt)}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.productUpdatesOptIn, r.productUpdatesUnsubscribedAt, () => handleResubscribe(r.id, 'product_updates'), resubscribingId === r.id)}</td>
+                  <td style={{ padding: '10px 14px', textAlign: 'center' }}>{consentCellContent(r.marketingOptIn, r.marketingUnsubscribedAt, () => handleResubscribe(r.id, 'marketing'), resubscribingId === r.id)}</td>
                 </tr>
               ))}
             </tbody>

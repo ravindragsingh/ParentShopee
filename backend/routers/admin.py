@@ -175,6 +175,33 @@ def admin_list_email_consent(db: Session = Depends(get_db), user: DBUser = Depen
     ])
 
 
+@router.post("/api/admin/email-consent/{user_id}/resubscribe")
+def admin_resubscribe_guardian(user_id: str, category: str = "all", db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Manually opts a guardian back into product-update and/or marketing
+    emails after they'd unsubscribed -- there's no in-app self-service way
+    to undo an unsubscribe link (CAN-SPAM doesn't require one), so this is
+    the only path back in, and it's a deliberate admin action, never
+    automatic. Clears the matching *_unsubscribed_at timestamp too, since a
+    currently-opted-in guardian showing "Unsubscribed" would be stale/wrong
+    (see models.DBUser's own comment on those two columns)."""
+    if category not in ("product_updates", "marketing", "all"):
+        fail("Unknown email category.", 400)
+    target = db.query(DBUser).filter(DBUser.id == user_id, DBUser.role == "guardian").first()
+    if not target:
+        fail("Guardian not found", 404)
+    if category in ("product_updates", "all"):
+        target.product_updates_opt_in = "1"
+        target.product_updates_unsubscribed_at = None
+    if category in ("marketing", "all"):
+        target.marketing_opt_in = "1"
+        target.marketing_unsubscribed_at = None
+    db.commit()
+    return ok({
+        "productUpdatesOptIn": target.product_updates_opt_in == "1",
+        "marketingOptIn": target.marketing_opt_in == "1",
+    })
+
+
 # Same 2 MB cap ContactUs's screenshot upload already uses (frontend's
 # MAX_SCREENSHOT_MB) -- plenty for a banner image, small enough that a
 # clumsy upload can't balloon the email or the disk.
