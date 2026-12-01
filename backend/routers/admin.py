@@ -21,7 +21,7 @@ from helpers import (
     purchase_dict, referral_payout_dict, safe_user, shop_dict, ticket_dict,
 )
 from models import (
-    DBChore, DBLearningCompletion, DBLearningModule, DBQuestLog, DBReadingLog, DBReadingLogEntry,
+    DBChore, DBEmailCampaign, DBLearningCompletion, DBLearningModule, DBQuestLog, DBReadingLog, DBReadingLogEntry,
     DBRecurringTemplate, DBReferralPayout, DBShopItem, DBShopPurchase, DBSupportTicket, DBSupportTicketReply,
     DBTransaction, DBUser, DBWallet,
 )
@@ -253,20 +253,21 @@ def admin_send_bulk_email(
         fail("No guardians are currently opted into that category, and no custom email was given.", 400)
 
     subject, message = body.subject.strip(), body.message.strip()
-    sent_emails = set()
-    send_count = 0
+    sent_emails_lower = set()
+    recipient_emails = []
     for recipient in recipients:
-        sent_emails.add(recipient.email.lower())
+        sent_emails_lower.add(recipient.email.lower())
+        recipient_emails.append(recipient.email)
         background_tasks.add_task(
             send_marketing_email, recipient.email, recipient.name, subject, message,
             body.category, body.imageUrl, recipient.unsubscribe_token,
         )
-        send_count += 1
 
     for addr in custom_emails:
-        if addr.lower() in sent_emails:
+        if addr.lower() in sent_emails_lower:
             continue  # already getting it via the opted-in list above
-        sent_emails.add(addr.lower())
+        sent_emails_lower.add(addr.lower())
+        recipient_emails.append(addr)
         matching_user = db.query(DBUser).filter(func.lower(DBUser.email) == addr.lower()).first()
         to_name = matching_user.name if matching_user else "there"
         unsubscribe_token = matching_user.unsubscribe_token if matching_user else None
@@ -274,9 +275,56 @@ def admin_send_bulk_email(
             send_marketing_email, addr, to_name, subject, message,
             body.category, body.imageUrl, unsubscribe_token,
         )
-        send_count += 1
+
+    send_count = len(recipient_emails)
+    # A log of this send for the admin's own records (see
+    # admin_list_campaigns/admin_delete_campaign below) -- written now, not
+    # from inside the background tasks above, so it exists immediately even
+    # though the actual per-recipient sends haven't gone out yet.
+    db.add(DBEmailCampaign(
+        id=str(uuid4()), category=body.category, subject=subject, message=message,
+        image_url=body.imageUrl, recipient_emails=",".join(recipient_emails),
+        recipient_count=send_count, sent_by_name=user.name, sent_at=now(),
+    ))
+    db.commit()
 
     return ok({"message": f"Queued to send to {send_count} recipient(s).", "recipientCount": send_count})
+
+
+def _campaign_dict(c: DBEmailCampaign, with_detail: bool = False) -> dict:
+    d = {
+        "id": c.id, "category": c.category, "subject": c.subject, "imageUrl": c.image_url,
+        "recipientCount": c.recipient_count, "sentByName": c.sent_by_name, "sentAt": c.sent_at,
+    }
+    if with_detail:
+        d["message"] = c.message
+        d["recipientEmails"] = c.recipient_emails.split(",") if c.recipient_emails else []
+    return d
+
+
+@router.get("/api/admin/email-consent/campaigns")
+def admin_list_campaigns(db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    campaigns = db.query(DBEmailCampaign).order_by(DBEmailCampaign.sent_at.desc()).all()
+    return ok([_campaign_dict(c) for c in campaigns])
+
+
+@router.get("/api/admin/email-consent/campaigns/{campaign_id}")
+def admin_get_campaign(campaign_id: str, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    campaign = db.query(DBEmailCampaign).get(campaign_id)
+    if not campaign: fail("Campaign not found", 404)
+    return ok(_campaign_dict(campaign, with_detail=True))
+
+
+@router.delete("/api/admin/email-consent/campaigns/{campaign_id}")
+def admin_delete_campaign(campaign_id: str, db: Session = Depends(get_db), user: DBUser = Depends(require_full_admin)):
+    """Removes this campaign from the sent-history log only -- the emails
+    it already queued have long since gone out (or not, if SMTP wasn't
+    configured at the time) and can't be recalled by deleting the record."""
+    campaign = db.query(DBEmailCampaign).get(campaign_id)
+    if not campaign: fail("Campaign not found", 404)
+    db.delete(campaign)
+    db.commit()
+    return ok({"deleted": True})
 
 
 @router.get("/api/admin/family/{family_id}/chores")

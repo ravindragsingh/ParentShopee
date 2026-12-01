@@ -470,3 +470,21 @@ class DBReadingLogEntry(Base):
     note            = Column(String, nullable=False)
     pages           = Column(Integer, nullable=True)
     created_at      = Column(String, nullable=False)
+
+
+class DBEmailCampaign(Base):
+    """One past admin-sent bulk marketing/product-update email -- written
+    right before the actual per-recipient sends are queued (see
+    routers/admin.admin_send_bulk_email), purely a log an admin can review
+    or delete later. Deleting this row only removes the log entry; it can
+    never un-send an email that's already gone out."""
+    __tablename__ = "email_campaigns"
+    id               = Column(String, primary_key=True)
+    category         = Column(String, nullable=False)   # "product_updates" | "marketing"
+    subject          = Column(String, nullable=False)
+    message          = Column(String, nullable=False)
+    image_url        = Column(String, nullable=True)
+    recipient_emails = Column(String, nullable=False)   # comma-separated snapshot at send time
+    recipient_count  = Column(Integer, nullable=False)
+    sent_by_name     = Column(String, nullable=False)   # snapshot of which admin sent it
+    sent_at          = Column(String, nullable=False)

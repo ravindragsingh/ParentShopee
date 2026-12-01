@@ -1178,6 +1178,57 @@ function EmailConsentPanel() {
   const [imageError, setImageError] = useState('')
   const imageInputRef = useRef(null)
 
+  const [campaigns, setCampaigns] = useState([])
+  const [campaignsLoading, setCampaignsLoading] = useState(true)
+  const [campaignsError, setCampaignsError] = useState('')
+  const [expandedCampaignId, setExpandedCampaignId] = useState(null)
+  const [campaignDetail, setCampaignDetail] = useState(null)
+  const [campaignDetailLoading, setCampaignDetailLoading] = useState(false)
+  const [deletingCampaignId, setDeletingCampaignId] = useState(null)
+
+  const loadCampaigns = useCallback(() => {
+    setCampaignsLoading(true)
+    api.adminListCampaigns()
+      .then(setCampaigns)
+      .catch(err => setCampaignsError(err.message))
+      .finally(() => setCampaignsLoading(false))
+  }, [])
+
+  useEffect(() => { loadCampaigns() }, [loadCampaigns])
+
+  async function toggleCampaignExpanded(campaign) {
+    if (expandedCampaignId === campaign.id) {
+      setExpandedCampaignId(null)
+      setCampaignDetail(null)
+      return
+    }
+    setExpandedCampaignId(campaign.id)
+    setCampaignDetail(null)
+    setCampaignDetailLoading(true)
+    try {
+      const detail = await api.adminGetCampaign(campaign.id)
+      setCampaignDetail(detail)
+    } catch (err) {
+      setCampaignsError(err.message)
+    } finally {
+      setCampaignDetailLoading(false)
+    }
+  }
+
+  async function handleDeleteCampaign(campaign) {
+    if (!window.confirm(`Remove "${campaign.subject}" from the sent-campaigns log? This only deletes the record -- it can't un-send emails that already went out.`)) return
+    setDeletingCampaignId(campaign.id)
+    try {
+      await api.adminDeleteCampaign(campaign.id)
+      if (expandedCampaignId === campaign.id) { setExpandedCampaignId(null); setCampaignDetail(null) }
+      setCampaigns(cs => cs.filter(c => c.id !== campaign.id))
+    } catch (err) {
+      setCampaignsError(err.message)
+    } finally {
+      setDeletingCampaignId(null)
+    }
+  }
+
   async function handleImagePick(e) {
     const file = e.target.files?.[0]
     e.target.value = ''  // lets picking the same file again re-trigger onChange
@@ -1246,6 +1297,7 @@ function EmailConsentPanel() {
       setComposing(false)
       setImageUrl(null)
       setImageError('')
+      loadCampaigns()
     } catch (err) {
       setSendError(err.message)
       setConfirming(false)
@@ -1430,6 +1482,60 @@ function EmailConsentPanel() {
           )}
         </div>
       )}
+
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 10, fontSize: '0.9rem' }}>Sent Campaigns</div>
+        {campaignsError && <div className="error-msg" style={{ marginBottom: 10 }}>{campaignsError}</div>}
+        {campaignsLoading ? (
+          <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>Loading…</div>
+        ) : campaigns.length === 0 ? (
+          <div className="empty-text">No campaigns sent yet.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {campaigns.map(c => {
+              const isOpen = expandedCampaignId === c.id
+              return (
+                <div key={c.id} style={{ border: '1px solid #e2e8f0', borderRadius: 10, background: '#fff', overflow: 'hidden' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                      <div style={{ fontWeight: 700, color: '#1e293b', fontSize: '0.88rem' }}>{c.subject}</div>
+                      <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                        {c.category === 'product_updates' ? '📰 Product Updates' : '📣 Marketing'} · {c.recipientCount} recipient{c.recipientCount === 1 ? '' : 's'} · sent by {c.sentByName} · {new Date(c.sentAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+                      <button onClick={() => toggleCampaignExpanded(c)} style={editBtnStyle}>{isOpen ? 'Hide' : 'View'}</button>
+                      <button onClick={() => handleDeleteCampaign(c)} disabled={deletingCampaignId === c.id} style={deleteBtnStyle}>Delete</button>
+                    </div>
+                  </div>
+                  {isOpen && (
+                    <div style={{ padding: '0 16px 16px', borderTop: '1px solid #f1f5f9' }}>
+                      {campaignDetailLoading || !campaignDetail ? (
+                        <div style={{ color: '#94a3b8', fontSize: '0.82rem', paddingTop: 12 }}>Loading…</div>
+                      ) : (
+                        <>
+                          {campaignDetail.imageUrl && (
+                            <img src={campaignDetail.imageUrl} alt="" style={{ maxWidth: '100%', maxHeight: 160, borderRadius: 8, marginTop: 12, display: 'block' }} />
+                          )}
+                          <div style={{ whiteSpace: 'pre-wrap', fontSize: '0.85rem', color: '#334155', marginTop: 12, lineHeight: 1.6 }}>
+                            {campaignDetail.message}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#475569', marginTop: 14, marginBottom: 4 }}>
+                            Recipients ({campaignDetail.recipientEmails.length})
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: '#64748b', maxHeight: 100, overflowY: 'auto' }}>
+                            {campaignDetail.recipientEmails.join(', ')}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <input
