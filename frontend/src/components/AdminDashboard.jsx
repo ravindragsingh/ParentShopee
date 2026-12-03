@@ -1820,6 +1820,90 @@ function ReferralPayoutsPanel() {
   )
 }
 
+function AppVersionPanel() {
+  const [android, setAndroid] = useState('')
+  const [ios,     setIos]     = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving,  setSaving]  = useState(false)
+  const [error,   setError]   = useState('')
+  const [saved,   setSaved]   = useState(false)
+
+  useEffect(() => { load() }, [])
+
+  async function load() {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await api.adminGetAppVersion()
+      setAndroid(data.androidLatestVersion || '')
+      setIos(data.iosLatestVersion || '')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    setSaved(false)
+    try {
+      await api.adminSetAppVersion({ androidLatestVersion: android.trim(), iosLatestVersion: ios.trim() })
+      setSaved(true)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <div style={{ textAlign: 'center', color: '#94a3b8', padding: 48, fontSize: '0.9rem' }}>Loading…</div>
+
+  return (
+    <div style={{ maxWidth: 480 }}>
+      <p style={{ color: '#64748b', fontSize: '0.88rem', marginBottom: 20, lineHeight: 1.6 }}>
+        Once a new Android or iOS build is approved on its store, enter its version
+        here (e.g. "1.13.0", matching the version shown to users -- not the build
+        number). Anyone still on an older installed version sees a dismissible
+        "update available" banner the next time they open the app. Leave a field
+        blank to turn the banner off for that platform.
+      </p>
+
+      {error && <div style={{ background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>{error}</div>}
+      {saved && <div style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: '0.85rem' }}>Saved.</div>}
+
+      <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: 6 }}>Android latest version</label>
+      <input
+        value={android}
+        onChange={e => { setAndroid(e.target.value); setSaved(false) }}
+        placeholder="1.13.0"
+        style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 18 }}
+      />
+
+      <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#334155', marginBottom: 6 }}>iOS latest version</label>
+      <input
+        value={ios}
+        onChange={e => { setIos(e.target.value); setSaved(false) }}
+        placeholder="1.13.0"
+        style={{ width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: '0.9rem', marginBottom: 22 }}
+      />
+
+      <button
+        onClick={save}
+        disabled={saving}
+        style={{
+          background: '#0d9488', color: '#fff', border: 'none', borderRadius: 8,
+          padding: '10px 24px', fontWeight: 700, fontSize: '0.88rem', cursor: saving ? 'default' : 'pointer',
+          opacity: saving ? 0.7 : 1,
+        }}
+      >
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </div>
+  )
+}
+
 function AdminReferralPayoutCard({ payout: p, busy, onFulfill, onReject }) {
   const [note, setNote] = useState('')
   const [acting, setActing] = useState(null) // 'fulfill' | 'reject' | null
@@ -2388,6 +2472,7 @@ export default function AdminDashboard() {
             { id: 'email-consent', label: '📧 Email Consent' },
             { id: 'content',  label: '📚 Content' },
             { id: 'admins',   label: '🛡️ Admins' },
+            { id: 'app-version', label: '📱 App Version' },
           ]).map(tab => (
             <button
               key={tab.id}
@@ -2412,6 +2497,8 @@ export default function AdminDashboard() {
         {view === 'content' && <AdminContentPanel />}
 
         {view === 'admins' && !isContentOnly && <ContentAdminsPanel />}
+
+        {view === 'app-version' && !isContentOnly && <AppVersionPanel />}
 
         {view === 'families' && !isContentOnly && <>
 

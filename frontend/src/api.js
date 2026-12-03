@@ -237,6 +237,10 @@ export const api = {
   sendMessage:  (receiverId, content, quoteContent) => request('POST', '/api/messages', { receiver_id: receiverId, content, quote_content: quoteContent || null }),
   markRead:     (contactId)              => request('PUT',  `/api/messages/${contactId}/read`),
 
+  // App version -- lets the native app nag a signed-in user still on an
+  // older build to update (see utils/appVersion.js).
+  getAppVersion: () => request('GET', '/api/app-version'),
+
   // Support tickets
   submitContact: (body) => request('POST', '/api/contact', body),
   getMyTickets:  ()               => request('GET',  '/api/contact/tickets'),
@@ -342,4 +346,8 @@ export const api = {
   adminUnsuspendContentAdmin: (userId)      => request('POST', `/api/admin/content-admins/${userId}/unsuspend`),
   adminDeleteContentAdmin:  (userId)        => request('DELETE', `/api/admin/content-admins/${userId}`),
   adminResendContentAdminReset: (userId)    => request('POST', `/api/admin/content-admins/${userId}/send-password-reset`),
+
+  // Admin -- "latest app version" the native app nags users to update to
+  adminGetAppVersion: ()     => request('GET', '/api/admin/app-version'),
+  adminSetAppVersion: (body) => request('PUT', '/api/admin/app-version', body),
 }

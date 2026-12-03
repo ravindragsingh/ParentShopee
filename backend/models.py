@@ -516,3 +516,13 @@ class DBCustomEmailRecipient(Base):
     product_updates_suppressed = Column(String, default="0")
     marketing_suppressed       = Column(String, default="0")
     created_at                 = Column(String, nullable=False)
+
+
+class DBAppSetting(Base):
+    """Generic admin-editable key/value store for small app-wide config that
+    doesn't warrant its own table -- first use is the "latest app version"
+    values routers/app_version.py checks the native app against, but any
+    future one-off setting can reuse this instead of a new migration."""
+    __tablename__ = "app_settings"
+    key   = Column(String, primary_key=True)
+    value = Column(String, nullable=True)

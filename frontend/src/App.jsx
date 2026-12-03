@@ -12,6 +12,7 @@ import PrivacyPolicyPage from './components/PrivacyPolicyPage.jsx'
 import DeleteAccountPage from './components/DeleteAccountPage.jsx'
 import TipOfTheDayModal from './components/TipOfTheDayModal.jsx'
 import AppDownloadBanner from './components/AppDownloadBanner.jsx'
+import UpdateAvailableBanner from './components/UpdateAvailableBanner.jsx'
 import { TourProvider } from './tour/TourContext.jsx'
 import TourOverlay from './tour/TourOverlay.jsx'
 import FirstRunPrompt from './tour/FirstRunPrompt.jsx'
@@ -74,6 +75,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <AppDownloadBanner />
+        <UpdateAvailableBanner />
         <LockScreenGate />
         <Routes>
           <Route path="/"           element={<LoginRoute />} />

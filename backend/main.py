@@ -25,7 +25,7 @@ from seed import (
 from story_audio import start_story_audio_backfill
 from story_ending_backfill import backfill_story_endings
 from models import DBUser
-from routers import admin, admin_content, auth, bedtime_stories, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
+from routers import admin, admin_content, app_version, auth, bedtime_stories, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
 
 app = FastAPI(title="Reward Ur Kids API")
 
@@ -104,6 +104,7 @@ app.include_router(quests.router)
 app.include_router(reading_log.router)
 app.include_router(referrals.router)
 app.include_router(email_preferences.router)
+app.include_router(app_version.router)
 
 # ── Startup ────────────────────────────────────────────────────────────────────
 

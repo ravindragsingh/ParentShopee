@@ -342,3 +342,7 @@ class AdminModuleContentUpdate(BaseModel):
 
 class AdminModuleStatusUpdate(BaseModel):
     status: str            # "draft" | "published"
+
+class AppVersionUpdate(BaseModel):
+    androidLatestVersion: Optional[str] = None   # e.g. "1.13.0" -- matches versionName/MARKETING_VERSION, not the numeric build code
+    iosLatestVersion: Optional[str] = None
