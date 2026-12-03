@@ -23,6 +23,7 @@ from seed import (
     reconcile_custom_item_counts, seed_db,
 )
 from story_audio import start_story_audio_backfill
+from story_ending_backfill import backfill_story_endings
 from models import DBUser
 from routers import admin, admin_content, auth, bedtime_stories, chores, contact, daily_chores, email_preferences, family, future_ready, kids, messages, moral_stories, quests, reading_log, referrals, shop, wallet
 
@@ -366,6 +367,15 @@ def startup():
         seed_bedtime_stories(db5)
     finally:
         db5.close()
+
+    # Make sure every story (old ones included) actually ends its narration
+    # on "The End." -- see story_ending_backfill.py. Must run before the
+    # audio backfill below so a content change here is what that sweep sees.
+    db6 = SessionLocal()
+    try:
+        backfill_story_endings(db6)
+    finally:
+        db6.close()
 
     # Pre-generate (or backfill) narration audio for every Bedtime/Moral
     # Stories module -- see story_audio.py. Runs in its own background
