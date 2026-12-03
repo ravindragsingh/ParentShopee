@@ -17,10 +17,12 @@ router = APIRouter()
 # Bedtime Stories is Moral Stories' sibling -- same DBLearningModule/
 # DBFamilyLearningSetting/DBLearningCompletion tables, just a fourth
 # `section` value (see routers/moral_stories.py for the original three-way
-# split). The one real difference: a bedtime story has no quiz at all
-# (content.quiz is always an empty list -- see bedtime_stories_seed.py) --
-# it's for winding down, not testing, so finishing the read pays out a flat
-# point value immediately, no score involved.
+# split). The one real difference: a bedtime story's quiz, when it has one
+# (most don't -- content.quiz is an empty list by default, see
+# bedtime_stories_seed.py), is purely a cosmetic recap, never a pass/fail
+# gate -- it's for winding down, not testing, so finishing the read always
+# pays out a flat point value immediately, no score involved. `complete`
+# below never takes or needs a score/total body at all.
 SECTION = "bedtime-story"
 
 NEW_BADGE_DAYS = 14
@@ -195,9 +197,10 @@ def reset_bedtime_story_completion(module_id: str, kid_id: str, db: Session = De
 
 @router.post("/api/bedtime-stories/{module_id}/complete")
 def complete_bedtime_story(module_id: str, db: Session = Depends(get_db), user: DBUser = Depends(require_kid)):
-    """No quiz, no score -- reaching the end of the story and tapping
-    through is enough. Pays out once per kid per story, same
-    never-double-pays rule every other Learn & Grow section follows."""
+    """No required score -- reaching the end of the story (and, if it has
+    one, tapping through its quiz) is enough regardless of how the quiz
+    went. Pays out once per kid per story, same never-double-pays rule
+    every other Learn & Grow section follows."""
     module = db.query(DBLearningModule).filter(
         DBLearningModule.id == module_id, DBLearningModule.is_active == "1", DBLearningModule.status == "published",
     ).first()
@@ -213,7 +216,7 @@ def complete_bedtime_story(module_id: str, db: Session = Depends(get_db), user: 
         DBLearningCompletion.kid_id == user.id, DBLearningCompletion.module_id == module_id
     ).first()
     if existing:
-        return ok({"alreadyCompleted": True, "pointsAwarded": 0})
+        return ok({"alreadyCompleted": True, "pointsAwarded": 0, "passed": True})
 
     points = _effective_points(module, setting)
     wallet = db.query(DBWallet).filter(DBWallet.kid_id == user.id).first()
@@ -231,4 +234,11 @@ def complete_bedtime_story(module_id: str, db: Session = Depends(get_db), user: 
                          amount=points, description=f"Read bedtime story: {module.topic_title} ({module.title})", timestamp=now()))
     db.commit()
     db.refresh(wallet)
-    return ok({"alreadyCompleted": False, "pointsAwarded": points, "newBalance": wallet.balance})
+    # A story's quiz (where one exists -- see bedtime_stories_seed.py's "-p2"
+    # entries) is always just a cosmetic recap here, never a gate: points pay
+    # out on finishing the read alone, so `passed` is always true regardless
+    # of score. This keeps StoryReader.jsx's shared result screen (which
+    # branches on `passed`) showing the success/celebration state instead of
+    # the "so close, try again" one Moral Stories uses for an actual failed
+    # quiz.
+    return ok({"alreadyCompleted": False, "pointsAwarded": points, "newBalance": wallet.balance, "passed": True})
