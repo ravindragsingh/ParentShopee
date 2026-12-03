@@ -12,11 +12,21 @@ export default function HamburgerMenu({ tab, setTab, role, onLogout, onSwitchPro
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 640)
   const [showHowItWorks, setShowHowItWorks] = useState(false)
   const [showTerms, setShowTerms] = useState(false)
+  // Collapsed by default, same as the "Help & resources" / "Account"
+  // groupings sketched for this menu -- once opened in a session they stay
+  // open (not reset on every menu close), which also lets the guided tour's
+  // "account-section-header" autoClick short-circuit on a revisit the same
+  // way its other autoClick steps already do.
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const btnRef  = useRef(null)
   const dropRef = useRef(null)
   const navigate = useNavigate()
   const { startTour } = useTour()
 
+  // Tabs that live only in this menu (no bottom-nav button of their own) --
+  // used just to decide whether the hamburger button itself should wear the
+  // "active" look when one of them is the current tab.
   const menuTabIds = role === 'guardian'
     ? ['admin', 'refer', 'messages', 'help', 'contact']
     : ['messages', 'help', 'contact', 'settings']
@@ -92,10 +102,16 @@ export default function HamburgerMenu({ tab, setTab, role, onLogout, onSwitchPro
     }
   }, [open])
 
-  // Close on page scroll
+  // Close when the page behind it scrolls -- but not when the scroll is
+  // inside the dropdown's own (now taller, with expandable sections)
+  // scrollable list, which would otherwise close the menu the instant
+  // someone scrolls down to reach a lower item.
   useEffect(() => {
     if (!open) return
-    const close = () => setOpen(false)
+    function close(e) {
+      if (dropRef.current && dropRef.current.contains(e.target)) return
+      setOpen(false)
+    }
     window.addEventListener('scroll', close, true)
     return () => window.removeEventListener('scroll', close, true)
   }, [open])
@@ -124,25 +140,48 @@ export default function HamburgerMenu({ tab, setTab, role, onLogout, onSwitchPro
   }, [])
 
   const hasNotification = unreadCount > 0
+  const unreadLabel = unreadCount > 9 ? '9+' : String(unreadCount)
 
-  const items = [
-    ...(role === 'guardian' ? [{ id: 'admin', icon: '🛡️', label: 'Admin Panel' }] : []),
-    ...(role === 'guardian' ? [{ id: 'refer', icon: '🎁', label: 'Refer & Earn' }] : []),
-    { id: 'messages', icon: '💬', label: 'Messages'   },
-    { id: 'help',     icon: '❓', label: 'Help'        },
-    { id: 'contact',  icon: '📩', label: 'Contact Us'  },
-    ...(role !== 'guardian' ? [{ id: 'settings', icon: '⚙️', label: 'Settings' }] : []),
-    // Folded in from the old scrolling page footer (AppFooter) -- that sat
-    // inline at the very end of each page's content, so reaching "Terms of
-    // Use" meant scrolling past everything else. The hamburger is already
-    // the app's "everything else" menu and is reachable from anywhere.
-    { id: 'how-it-works', icon: 'ℹ️', label: 'How It Works' },
-    { id: 'blog',         icon: '📖', label: 'Blog' },
-    { id: 'terms',        icon: '📋', label: 'Terms of Use' },
+  // Mirrors each role's own bottom-nav tabs/labels/icons (see BottomNav usage
+  // in GuardianDashboard.jsx / KidDashboard.jsx) -- this section exists so
+  // every primary destination is still one tap away from the overflow menu
+  // itself (handy on wider screens, or just as a second route to the same
+  // tabs), not to introduce any new destinations.
+  const quickAccessItems = role === 'guardian'
+    ? [
+        { id: 'home',   icon: '🏠', label: 'Home' },
+        { id: 'chores', icon: '✅', label: 'Chores' },
+        { id: 'learn',  icon: '🌱', label: 'Learn & Grow' },
+        { id: 'kids',   icon: '👨‍👩‍👧', label: 'Kids' },
+        { id: 'shop',   icon: '🛍️', label: 'Shop' },
+      ]
+    : [
+        { id: 'home',   icon: '🏠', label: 'Home' },
+        { id: 'chores', icon: '✅', label: 'Chores' },
+        { id: 'wallet', icon: '👛', label: 'Wallet' },
+        { id: 'shop',   icon: '🎁', label: 'Rewards' },
+        { id: 'learn',  icon: '🌱', label: 'Learn & Grow' },
+      ]
+
+  const helpItems = [
+    { id: 'help',          icon: '❓', label: 'Help' },
+    { id: 'contact',       icon: '📩', label: 'Contact Us' },
+    { id: 'how-it-works',  icon: 'ℹ️', label: 'How It Works' },
     ...(role === 'guardian' ? [{ id: 'guided-tour', icon: '🧭', label: 'Guided Tour' }] : []),
-    ...(onSwitchProfile ? [{ id: 'switch-profile', icon: '🔄', label: 'Switch Profile' }] : []),
-    ...(onLogout ? [{ id: 'logout', icon: '🚪', label: 'Sign Out' }] : []),
+    { id: 'blog',          icon: '📖', label: 'Blog' },
   ]
+
+  const accountItems = role === 'guardian'
+    ? [
+        { id: 'refer',  icon: '🎁', label: 'Refer & Earn' },
+        { id: 'terms',  icon: '📋', label: 'Terms of Use' },
+        ...(onLogout ? [{ id: 'logout', icon: '🚪', label: 'Sign Out' }] : []),
+      ]
+    : [
+        { id: 'settings', icon: '⚙️', label: 'Settings' },
+        { id: 'terms',    icon: '📋', label: 'Terms of Use' },
+        ...(onLogout ? [{ id: 'logout', icon: '🚪', label: 'Sign Out' }] : []),
+      ]
 
   const handleItemClick = (item) => {
     if (item.id === 'logout') {
@@ -179,6 +218,101 @@ export default function HamburgerMenu({ tab, setTab, role, onLogout, onSwitchPro
     setOpen(false)
   }
 
+  function Row({ item, mobile }) {
+    const isTour = item.id === 'guided-tour'
+    return (
+      <button
+        key={item.id}
+        data-tour={`menu-item-${item.id}`}
+        onClick={() => handleItemClick(item)}
+        style={{
+          width: '100%',
+          textAlign: 'left',
+          padding: mobile ? '14px 18px' : '12px 18px',
+          background: isTour ? '#f5f3ff' : tab === item.id ? accentBg : 'white',
+          border: 'none',
+          cursor: 'pointer',
+          color: isTour ? '#6d28d9' : tab === item.id ? accent : '#334155',
+          fontWeight: isTour ? 700 : tab === item.id ? 700 : mobile ? 600 : 500,
+          fontSize: mobile ? '0.95rem' : '0.93rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: mobile ? 12 : 10,
+        }}
+      >
+        <span style={{ fontSize: mobile ? '1.1rem' : '1.05rem' }}>{item.icon}</span>
+        {item.label}
+        {item.id === 'messages' && hasNotification && (
+          <span style={{ marginLeft: 'auto', background: '#ef4444', color: 'white', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, lineHeight: 1.2 }}>
+            {unreadLabel}
+          </span>
+        )}
+        {isTour && (
+          <span style={{ marginLeft: 'auto', background: '#7c3aed', color: 'white', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, lineHeight: 1.2 }}>
+            ✨ Try it
+          </span>
+        )}
+        {!isTour && tab === item.id && (
+          <span style={{ marginLeft: 'auto', width: mobile ? 8 : 7, height: mobile ? 8 : 7, borderRadius: '50%', background: accent, flexShrink: 0 }} />
+        )}
+      </button>
+    )
+  }
+
+  function SectionHeader({ label, dataTour, isOpen, onToggle, mobile }) {
+    return (
+      <button
+        data-tour={dataTour}
+        onClick={onToggle}
+        style={{
+          width: '100%',
+          textAlign: 'left',
+          padding: mobile ? '14px 18px' : '12px 18px',
+          background: 'white',
+          border: 'none',
+          cursor: 'pointer',
+          color: '#64748b',
+          fontWeight: 700,
+          fontSize: mobile ? '0.78rem' : '0.74rem',
+          letterSpacing: '0.03em',
+          textTransform: 'uppercase',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        {label}
+        <span style={{ fontSize: '0.75rem', color: '#94a3b8', transform: isOpen ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 0.15s ease' }}>
+          ▾
+        </span>
+      </button>
+    )
+  }
+
+  function MenuContent({ mobile }) {
+    return (
+      <>
+        <div style={{ padding: mobile ? '10px 18px 2px' : '10px 18px 2px', color: '#64748b', fontWeight: 700, fontSize: mobile ? '0.78rem' : '0.74rem', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
+          Quick access
+        </div>
+        {quickAccessItems.map(item => <Row key={item.id} item={item} mobile={mobile} />)}
+
+        <div style={{ borderTop: '1px solid #f1f5f9', margin: '4px 0' }} />
+        {role === 'guardian' && <Row item={{ id: 'admin', icon: '🛡️', label: 'Admin Panel' }} mobile={mobile} />}
+        <Row item={{ id: 'messages', icon: '💬', label: 'Messages' }} mobile={mobile} />
+        {onSwitchProfile && <Row item={{ id: 'switch-profile', icon: '🔄', label: 'Switch Profile' }} mobile={mobile} />}
+
+        <div style={{ borderTop: '1px solid #f1f5f9', margin: '4px 0' }} />
+        <SectionHeader label="Help & resources" isOpen={helpOpen} onToggle={() => setHelpOpen(v => !v)} mobile={mobile} />
+        {helpOpen && helpItems.map(item => <Row key={item.id} item={item} mobile={mobile} />)}
+
+        <div style={{ borderTop: '1px solid #f1f5f9', margin: '4px 0' }} />
+        <SectionHeader label="Account" dataTour="account-section-header" isOpen={accountOpen} onToggle={() => setAccountOpen(v => !v)} mobile={mobile} />
+        {accountOpen && accountItems.map(item => <Row key={item.id} item={item} mobile={mobile} />)}
+      </>
+    )
+  }
+
   const dropdown = open ? (
     isMobile ? (
       <div
@@ -206,47 +340,7 @@ export default function HamburgerMenu({ tab, setTab, role, onLogout, onSwitchPro
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0 8px' }}>
-          {items.map((item, i) => {
-            const isTour = item.id === 'guided-tour'
-            return (
-              <button
-                key={item.id}
-                data-tour={`menu-item-${item.id}`}
-                onClick={() => handleItemClick(item)}
-                style={{
-                  width: '100%',
-                  textAlign: 'left',
-                  padding: '16px 18px',
-                  background: isTour ? '#f5f3ff' : tab === item.id ? accentBg : 'white',
-                  border: 'none',
-                  borderBottom: i < items.length - 1 ? '1px solid #f1f5f9' : 'none',
-                  cursor: 'pointer',
-                  color: isTour ? '#6d28d9' : tab === item.id ? accent : '#334155',
-                  fontWeight: isTour || tab === item.id ? 700 : 600,
-                  fontSize: '0.95rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                }}
-              >
-                <span style={{ fontSize: '1.1rem' }}>{item.icon}</span>
-                {item.label}
-                {item.id === 'messages' && hasNotification && (
-                  <span style={{ marginLeft: 'auto', background: '#ef4444', color: 'white', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, lineHeight: 1.2 }}>
-                    New
-                  </span>
-                )}
-                {isTour && (
-                  <span style={{ marginLeft: 'auto', background: '#7c3aed', color: 'white', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, lineHeight: 1.2 }}>
-                    ✨ Try it
-                  </span>
-                )}
-                {!isTour && tab === item.id && (
-                  <span style={{ marginLeft: 'auto', width: 8, height: 8, borderRadius: '50%', background: accent, flexShrink: 0 }} />
-                )}
-              </button>
-            )
-          })}
+          <MenuContent mobile />
         </div>
       </div>
     ) : (
@@ -260,53 +354,13 @@ export default function HamburgerMenu({ tab, setTab, role, onLogout, onSwitchPro
           background: 'white',
           borderRadius: 14,
           boxShadow: '0 12px 40px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.12)',
-          minWidth: 200,
+          minWidth: 220,
           overflow: 'hidden',
           border: '1px solid #e2e8f0',
           animation: 'fadeSlideDown 0.15s ease',
         }}
       >
-        {items.map((item, i) => {
-          const isTour = item.id === 'guided-tour'
-          return (
-            <button
-              key={item.id}
-              data-tour={`menu-item-${item.id}`}
-              onClick={() => handleItemClick(item)}
-              style={{
-                width: '100%',
-                textAlign: 'left',
-                padding: '14px 18px',
-                background: isTour ? '#f5f3ff' : tab === item.id ? accentBg : 'white',
-                border: 'none',
-                borderBottom: i < items.length - 1 ? '1px solid #f1f5f9' : 'none',
-                cursor: 'pointer',
-                color: isTour ? '#6d28d9' : tab === item.id ? accent : '#334155',
-                fontWeight: isTour ? 700 : tab === item.id ? 700 : 500,
-                fontSize: '0.93rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-              }}
-            >
-              <span style={{ fontSize: '1.05rem' }}>{item.icon}</span>
-              {item.label}
-              {item.id === 'messages' && hasNotification && (
-                <span style={{ marginLeft: 'auto', background: '#ef4444', color: 'white', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, lineHeight: 1.2 }}>
-                  New
-                </span>
-              )}
-              {isTour && (
-                <span style={{ marginLeft: 'auto', background: '#7c3aed', color: 'white', borderRadius: 999, padding: '2px 8px', fontSize: '0.72rem', fontWeight: 700, lineHeight: 1.2 }}>
-                  ✨ Try it
-                </span>
-              )}
-              {!isTour && tab === item.id && (
-                <span style={{ marginLeft: 'auto', width: 7, height: 7, borderRadius: '50%', background: accent, flexShrink: 0 }} />
-              )}
-            </button>
-          )
-        })}
+        <MenuContent mobile={false} />
       </div>
     )
   ) : null

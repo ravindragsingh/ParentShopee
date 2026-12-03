@@ -55,16 +55,21 @@ export default function TourOverlay({ userId }) {
       if (current !== currentStep.path) navigate(currentStep.path)
     }
     // Some targets only exist once a toggle/form is opened (e.g. the
-    // recurring-chore checkbox lives inside the "+ Add Chore" form) --
-    // autoClick opens it for them. Guarded on the target not already being
-    // in the DOM, so revisiting the step (Back then Next again) doesn't
-    // blindly re-click a toggle and close what it just opened.
+    // recurring-chore checkbox lives inside the "+ Add Chore" form, or a menu
+    // item tucked inside a collapsed hamburger-menu section) -- autoClick
+    // opens it for them. A step can chain several clicks (e.g. open the
+    // hamburger, then expand a collapsed section) by passing an array,
+    // clicked in order with a short stagger between each. Guarded on the
+    // target not already being in the DOM, so revisiting the step (Back then
+    // Next again) doesn't blindly re-click a toggle and close what it just
+    // opened.
     if (currentStep?.autoClick) {
-      const t = setTimeout(() => {
+      const selectors = Array.isArray(currentStep.autoClick) ? currentStep.autoClick : [currentStep.autoClick]
+      const timers = selectors.map((selector, i) => setTimeout(() => {
         const alreadyThere = currentStep.target && document.querySelector(currentStep.target)
-        if (!alreadyThere) document.querySelector(currentStep.autoClick)?.click()
-      }, 80)
-      return () => clearTimeout(t)
+        if (!alreadyThere) document.querySelector(selector)?.click()
+      }, 80 + i * 80))
+      return () => timers.forEach(clearTimeout)
     }
   }, [currentStep, navigate, location.pathname, location.search])
 
